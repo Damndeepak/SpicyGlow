@@ -1,6 +1,6 @@
 # SpicyGlow
 
-A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics appear letter by letter in dark and blue bubbles, then a map card folds away to make room for the reply. The soft neon edge uses the original Spicy Lyrics V11 advance, hold and recoil motion.
+A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise letter by letter in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge uses the original Spicy Lyrics V11 advance, hold and recoil motion.
 
 **[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
@@ -8,7 +8,7 @@ Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + A
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.1.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.2.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -23,11 +23,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2762dfddfc17e052a7c2d2ea6a440a7bef3bd8b1/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/599a9c09749868d61babdbbf19ccf7cced5bc587/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '27e0eaab590f68be367636eb4e26521127dd42007a6a08ab3031a52b03811bfb') {
-            throw 'The download did not match v1.1.0. Nothing installed.'
+        if ($hash -ne '5640e3d3c95b753e33f8155a1348367df86f1779fa41750e8cd774320367b642') {
+            throw 'The download did not match v1.2.0. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -75,7 +75,7 @@ The local file stays in your Extensions folder. See the [Spicetify configuration
 | Seek five seconds | Left / Right |
 | Dismiss settings or close the player | Esc |
 
-Move the pointer to reveal the seek bar and top-right controls. Use the side controls to change tracks or volume. Pick **Conversation** for the alternating layout, **Messages** for bubbles only or **Maps** for a continuous map view. Settings also control the cover intro, clock, notch, dimming, glow, colour, side controls and motion. A positive sync adjustment displays words earlier.
+Move the pointer to reveal the seek bar and top-right controls. Use the side controls to change tracks or volume. Pick **Conversation + Maps** for the mixed thread, **Messages** for bubbles only or **Maps** for a continuous map view. Settings also control the cover intro, dimming, glow, colour, side controls and motion. **Show timeline** toggles song progress and elapsed/total time; **Time and date** toggles the wall clock separately. Playback and keyboard seeking still work with the timeline off. There is no display notch. A positive sync adjustment displays words earlier.
 
 ## Lyrics and privacy
 
