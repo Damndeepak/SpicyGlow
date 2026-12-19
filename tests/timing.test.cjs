@@ -62,3 +62,40 @@ test("a spoken intro does not change the order around an anchored map", () => {
   const lines = timeline(parseLRC("[00:00]Intro\n[00:01]Question\n[00:02]Answer\n[00:03]Central Park\n[00:05]Follow up"));
   assert.deepEqual(lines.slice(1).map(l => kind(l,"mixed")),["in","out","map","out"]);
 });
+
+const { letterCues, phaseTravel, graphemes, matchesRecording } = require("../spicy-glow.js");
+
+test("V11 motion advances, holds, recoils and finishes smoothly", () => {
+  assert.equal(phaseTravel(0),0);
+  assert.equal(phaseTravel(1),1);
+  assert.equal(phaseTravel(.38),phaseTravel(.44));
+  assert.ok(phaseTravel(.62)<phaseTravel(.44));
+  assert.ok(phaseTravel(.85)>phaseTravel(.69));
+});
+
+test("letters use word anchors; seeks can move in either direction", () => {
+  const [line]=timeline(parseLRC("[00:01.00]<00:01.00>Hello <00:01.21>world<00:02.00>\n[00:03.00]Next"));
+  const reveal=t=>line.letters.slice(0,indexAt(line.letters,t)+1).map(x=>x.letter).join("");
+  assert.equal(reveal(1000),"H");
+  assert.equal(reveal(1039),"H");
+  assert.equal(reveal(1040),"He");
+  assert.equal(reveal(1210),"Hellow");
+  assert.equal(reveal(999),"");
+  const quick=letterCues([{at:0,word:"hello"},{at:12,word:"you"}],20);
+  assert.ok(quick[4].at<12);
+});
+
+test("each letter cue preserves emoji and Hindi graphemes", () => {
+  assert.equal(graphemes("👩‍👩‍👧‍👧").length,1);
+  assert.equal(graphemes("क्‍ष").length,1);
+  assert.equal(graphemes("e\u0301").length,1);
+});
+
+test("LRCLIB fallback must match the recording metadata and duration", () => {
+  const meta={title:" Example  Track ",artist_name:"Artist",album_title:"Original"};
+  const row={trackName:"example track",artistName:"artist",albumName:"original",duration:203};
+  assert.equal(matchesRecording(row,meta,201),true);
+  assert.equal(matchesRecording({...row,duration:204},meta,201),false);
+  assert.equal(matchesRecording({...row,albumName:"Remix"},meta,201),false);
+  assert.equal(matchesRecording({...row,artistName:"Cover"},meta,201),false);
+});
