@@ -1,0 +1,37 @@
+name: Extension checks
+on:
+  push:
+    paths:
+      - 'spicy-glow.js'
+      - 'demo/**'
+      - 'tests/**'
+      - '.github/workflows/checks.yml'
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate source and timing
+        run: |
+          node --check spicy-glow.js
+          node --test tests/timing.test.cjs
+      - name: Exercise offline desktop views in Chrome
+        env:
+          CAPTURE_DIR: preview
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node tests/browser.cjs
+      - name: Keep screenshots for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-preview
+          path: preview/*.jpg
+          if-no-files-found: ignore
+          retention-days: 7
