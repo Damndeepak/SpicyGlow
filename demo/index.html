@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SpicyGlow · Offline preview</title>
+<style>
+*{box-sizing:border-box}body{display:grid;min-height:100dvh;place-items:center;margin:0;color:#fff;text-align:center;background:radial-gradient(ellipse at 50% 100%,#162669,transparent 60%),#060914;font:16px/1.6 system-ui}h1{font-size:clamp(45px,9vw,96px);letter-spacing:-.08em;margin:0}p{color:#c5cdea;margin:0 1em 2em}button{border:0;background:#f6f8ff;color:#0e1226;padding:14px 26px;border-radius:60px;font:600 16px system-ui;cursor:pointer}
+</style>
+</head>
+<body>
+<main><h1>SpicyGlow</h1><p>Offline preview · Original sample lyrics · No audio</p><button id="open">Replay preview</button></main>
+<script>
+"use strict";
+// Original artwork and timed phrases for the offline fixture.
+const poster = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+<defs>
+ <linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#164599"/><stop offset=".42" stop-color="#7895ed"/><stop offset=".68" stop-color="#ffb794"/><stop offset="1" stop-color="#ffede1"/></linearGradient>
+ <linearGradient id="asphalt" x2="0" y2="1"><stop stop-color="#44528a"/><stop offset=".48" stop-color="#202554"/><stop offset="1" stop-color="#0a122a"/></linearGradient>
+ <radialGradient id="sun"><stop stop-color="#ffffdd"/><stop offset=".5" stop-color="#ffd4a2" stop-opacity=".8"/><stop offset="1" stop-color="#ffbaa5" stop-opacity="0"/></radialGradient>
+ <linearGradient id="paint" x2=".2" y2="1"><stop stop-color="#fff4ac"/><stop offset=".26" stop-color="#ffb000"/><stop offset=".6" stop-color="#ffda38"/><stop offset="1" stop-color="#e9640b"/></linearGradient>
+ <linearGradient id="glass" x2=".15" y2="1"><stop stop-color="#172a54"/><stop offset="1" stop-color="#657d9c"/></linearGradient>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".52" numOctaves="3" stitchTiles="stitch"/></filter>
+ <g id="p">
+  <path d="M0 0Q-55-168-19-380L-25-378Q-71-211-29 0Z"/>
+  <path d="M-21-377q-46-100-161-3 72-45 147 4-104-31-107 84 33-63 110-77-74 23-48 92 13-55 60-94 57 30 60 105 29-98-52-109 105-17 150 57-27-110-143-65 65-46 124-14-34-78-138 10 10-74-92-83 68 28 90 93Z"/>
+ </g>
+</defs>
+<rect width="1000" height="1000" fill="url(#sky)"/>
+<circle cx="670" cy="379" r="412" fill="url(#sun)"/>
+<circle cx="674" cy="414" r="140" fill="#fff5c9"/>
+<path d="M-25 246l120-9 53-14 47 2 89 22 77 1-189 11-82-3-115 5ZM500 190l97-15 39 4 66-13 61 15 138 6-134 6zM54 310l548-12-348 17zm583-7 183-6 185-40v43l-216 10Z" fill="#ffe8ca" opacity=".57"/>
+<path d="M0 486l114-28 137-64 57 12 44 26 68 31 25-6 33 20 54 2 89 32 222-122 65 10 113-71v357H0Z" fill="#7473aa"/>
+<path d="M0 513l45-51 34-10 146 44 65-12 32 16 122 21 148 28 202-53 67-49 28-9 119-72v213H0Z" fill="#444d89"/>
+<rect y="545" width="1000" height="175" fill="#7482c2"/>
+<path d="M0 612h1000M0 633h1000M0 581h1000M0 554h1000" stroke="#d6d5f5" stroke-width="2"/>
+<path d="M0 652L1000 626V1000H0Z" fill="url(#asphalt)"/>
+<path d="M0 644l1000-19v11L0 667zM0 745l1000-95v5L0 776z" fill="#e6c6b9"/>
+<path d="M0 914l307-88 78-6L0 948zM570 771l142-32 31-4-123 30Z" fill="#ffb163"/>
+<g fill="#20264d"><use href="#p" transform="translate(140 651) scale(1.27)"/><use href="#p" transform="translate(234 651) scale(.71)"/><use href="#p" transform="translate(889 637) scale(-.95 .95)"/><use href="#p" transform="translate(814 637) scale(-.51 .51)"/></g>
+<g transform="translate(270 507) rotate(-4 300 170)">
+ <ellipse cx="292" cy="264" rx="294" ry="28" fill="#11152d" opacity=".9"/>
+ <path d="M6 209l21-69 63-26 69-75q12-14 40-15l144-3q24 0 32 10l80 88 96 34 36 46-24 49-492 9-56-15z" fill="url(#paint)" stroke="#a24e29" stroke-width="4"/>
+ <path d="M183 43l155-3 74 80-271-8zM100 110l58-65-31 66Z" fill="url(#glass)" stroke="#202644" stroke-width="6"/>
+ <path d="M100 136l104 23 78 30 112 4 98-35 61 1M145 118l49 70-45 62M212 136l57 37 166-8 25-34" stroke="#fef3b3" stroke-width="5" fill="none"/>
+ <ellipse cx="94" cy="225" rx="36" ry="56" fill="#17162c"/><ellipse cx="94" cy="225" rx="23" ry="39" fill="#42405b"/><ellipse cx="94" cy="225" rx="16" ry="33" fill="#1c1f31"/>
+ <path d="M177 196l99 13 112-2 121-22 51 1-32 54-307 11Z" fill="#1c1e2f"/>
+ <path d="M174 171l85 16 13 17-81-12ZM452 184l89-21-9 18-93 16Z" fill="#fffadc" stroke="#ffef7d" stroke-width="5"/>
+ <path d="M141 245l130 3 285-13-15 19-297 12z" fill="#11142d"/>
+ <path d="M18 139l66 1-8 6H21Z" fill="#ff4933"/>
+</g>
+<text x="500" y="894" text-anchor="middle" font-family="Georgia,serif" font-size="98" font-style="italic" letter-spacing="-5" fill="#ffebd9">Last Light</text>
+<text x="505" y="941" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" letter-spacing="11" fill="#ffdbbc">COAST RADIO</text>
+<rect width="1000" height="1000" filter="url(#grain)" opacity=".075"/>
+</svg>`;
+const cues = [
+  [0,"Did you see the sky?"],
+  [2090,"I did, it faded into blue"],
+  [5050,"I'll meet you by the lake"],
+  [8340,"Save me a seat by the water"],
+  [11400,"I kept the window open"],
+  [14150,"Can you hear the city?"],
+  [16900,"Every light is on tonight"],
+  [20100,"Just drive until the dawn"]
+];
+let at = 0, base = performance.now(), run = true, gain = .64, mute = false;
+const duration = 23500;
+const image = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(poster);
+const events = new EventTarget();
+const player = {
+  data:{item:{uri:"spotify:track:0123456789012345678901", metadata:{ title:"Last Light", artist_name:"Coast Radio", album_title:"Horizon", image_url:image }}},
+  getProgress:() => (at + (run ? performance.now() - base : 0)) % duration,
+  getDuration:() => duration, isPlaying:() => run,
+  seek(t) { at = Math.max(0, Math.min(duration - 1, t)); base = performance.now(); },
+  togglePlay() { player.seek(player.getProgress()); run = !run; events.dispatchEvent(new Event("onplaypause")); },
+  next() { player.seek(0); }, back() { player.seek(0); },
+  setVolume(v) { gain = v; mute = false; }, getVolume:() => gain, getMute:() => mute, toggleMute() { mute = !mute; },
+  addEventListener:(...args) => events.addEventListener(...args),
+  removeEventListener:(...args) => events.removeEventListener(...args)
+};
+const lyrics = { syncType:"LINE_SYNCED",lines:cues.map(([startTimeMs, words]) => ({startTimeMs, words})) };
+window.Spicetify = {
+  Player:player, CosmosAsync:{ get:async () => ({ lyrics }) },
+  getAudioData:async () => ({ beats:Array.from({length:48},(_,i) => ({start:i*.5,duration:.5})) }),
+  colorExtractor:async () => ({VIBRANT:"#ff9d37"}),
+  Topbar:{ Button:class {
+    constructor(label,icon,toggle) {
+      const open = () => { run = true; player.seek(0); toggle(); };
+      document.getElementById("open").onclick = open;
+      open();
+    }
+  }}
+};
+</script>
+<script src="../spicy-glow.js"></script>
+</body>
+</html>
