@@ -99,3 +99,29 @@ test("LRCLIB fallback must match the recording metadata and duration", () => {
   assert.equal(matchesRecording({...row,albumName:"Remix"},meta,201),false);
   assert.equal(matchesRecording({...row,artistName:"Cover"},meta,201),false);
 });
+
+const { threadRows, coverPose } = require("../spicy-glow.js");
+
+test("mixed thread keeps a compact map and distinct surrounding lyric lines", () => {
+  const rows=[{at:0,text:"A"},{at:2400,text:"B"},{at:4300,text:"Map"},{at:7300,text:"Reply"}]
+    .map((line,n)=>({...line,n}));
+  assert.deepEqual(threadRows(rows,2,"mixed").map(x=>x.type),["in","out","map"]);
+  assert.deepEqual(threadRows(rows,3,"mixed").map(x=>x.type),["out","map","out"]);
+  assert.equal(new Set(threadRows(rows,3,"mixed").map(x=>x.index)).size,3);
+  assert.ok(threadRows(rows,3,"chat").every(x=>x.type!=="map"));
+  assert.equal(threadRows(rows,3,"map").length,1);
+});
+
+test("thread continuity does not pull a map over an instrumental gap", () => {
+  const rows=[{at:0,n:2,text:"Map"},{at:3000,rest:true},{at:7000,n:3,text:"Reply"}];
+  assert.deepEqual(threadRows(rows,1,"mixed"),[]);
+  assert.deepEqual(threadRows(rows,2,"mixed").map(x=>x.type),["out"]);
+  assert.deepEqual(threadRows(rows,-1,"mixed"),[]);
+});
+
+test("cover drift follows playback time, with a steady reduced-motion pose", () => {
+  assert.notDeepEqual(coverPose(0),coverPose(4000));
+  assert.deepEqual(coverPose(4000),coverPose(4000));
+  assert.deepEqual(coverPose(4000,false),[0,0,1,1.21]);
+  assert.ok(coverPose(60000).every(Number.isFinite));
+});
