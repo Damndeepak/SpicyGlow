@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -150,14 +150,33 @@
     return phase % 2 === 0 ? "in" : "out";
   }
 
+  function threadRows(lines,index,mode) {
+    const line = lines[index], type = kind(line,mode);
+    if (type === "rest") return [];
+    const rows = [{line,type,index}];
+    const limit = mode === "mixed" ? 3 : mode === "chat" ? 2 : 1;
+    for (let j=index-1; j>=0 && rows.length<limit; j--) {
+      const prev = lines[j], previousType = kind(prev,mode);
+      if (previousType === "rest" || line.at-prev.at>=12500) break;
+      rows.unshift({line:prev,type:previousType,index:j});
+    }
+    return rows;
+  }
+  function coverPose(pos,enabled=true) {
+    if (!enabled) return [0,0,1,1.21];
+    const t=Math.max(0,pos)/1000;
+    const breath=1.026+.014*Math.sin(t*Math.PI/13);
+    return [1.25*Math.sin(t*Math.PI/27),.86*Math.sin(t*Math.PI/19),breath,breath*1.21];
+  }
+
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
-  const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, notch: true,
+  const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true,
     clock: true, intro: true, rail: true, reduce: false, lrclib: false, accent: "ice" };
   const opts = { ...defaults };
   try {
@@ -195,8 +214,8 @@ input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
 .wall { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse at 32% 16%,#6787b5,transparent 64%),linear-gradient(155deg,#092964,#945766 70%,#1c152c); }
 .art, .back { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
-.art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)) }
-.back { object-fit:cover; filter:blur(5.4vmin) saturate(1.22); transform:scale(1.21) }
+.art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) }
+.back { object-fit:cover; filter:blur(5.4vmin) saturate(1.22); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--back-scale,1.21)) }
 .live .wall::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 55% 43%,transparent 14%,#080d1f36 68%,#0505129e 100%),radial-gradient(ellipse at 28% 21%,#d7e4ff24,transparent 46%); }
 .shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
 .stage:not(.live) .shade { background:linear-gradient(180deg,#05071105 24%,#05071008 51%,#02030ca6 100%) }
@@ -226,7 +245,6 @@ input[type=range] { cursor:pointer; min-width:0 }
 .dock button { width:clamp(26px,4.1vmin,60px) }
 .edge { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; mix-blend-mode:screen; opacity:var(--glow,.8); transition:opacity .5s }
 .live .edge { opacity:var(--glow,.8) }
-.notch { position:absolute; width:12.1%; height:3.35%; left:43.95%; top:0; background:#010104; border-radius:0 0 .72vmin .72vmin; z-index:4; pointer-events:none }
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
@@ -244,8 +262,8 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext }
-.letter { color:transparent; opacity:0; transition:color 95ms cubic-bezier(.22,.61,.36,1), opacity 95ms ease-out }
-.letter.read { color:inherit; opacity:1 }
+.letter { position:relative; top:.24em; opacity:0; transition:top 235ms cubic-bezier(.16,1,.28,1),opacity 160ms ease-out }
+.letter.read { top:0; opacity:1 }
 .letter.snap { transition:none }
 .map { width:76%; max-width:76%; border-radius:1.03em; overflow:hidden; align-self:flex-end;
   background:#20232bf7; box-shadow:0 .1em .38em #09091824; position:relative; transform-origin:80% 65% }
@@ -262,9 +280,11 @@ input[type=range] { cursor:pointer; min-width:0 }
 .map .phrase { min-height:2.24em }
 .place { display:flex; align-items:center; gap:.39em; color:#cbcdd5; margin-top:.3em; font-size:.7em; letter-spacing:-.015em; font-weight:450 }
 .place svg { width:.99em; height:.99em; fill:currentColor }
-.map.prior .tile { height:.62em }
-.map.prior { border-radius:0 0 1.03em 1.03em; mask-image:linear-gradient(transparent,black .97em) }
-.map.prior .mapname, .map.prior .pin { display:none }
+.map.prior .tile { height:1.72em }
+.map.prior .phrase { min-height:0 }
+.map.prior .mapname,.map.prior .pin { display:none }
+.conversation .prior { opacity:.84 }
+.thread-item { flex-shrink:0 }
 .shrunk { opacity:0 }
 @keyframes ring { 0% { transform:scale(.97); opacity:.55 } to { transform:scale(1.15,1.34); opacity:0 } }
 .ping:after { content:""; position:absolute; inset:0; border-radius:inherit; border:.06em solid var(--fill,white); animation:ring .5s ease-out both }
@@ -333,7 +353,6 @@ input[type=range] { cursor:pointer; min-width:0 }
   .art { mask-image:none }
   .stage.wide .wall { inset:7% }
   .wide .deck { bottom:17% }
-  .notch { width:27%; left:36.5%; height:2.8% }
 }
 `;
 
@@ -413,17 +432,16 @@ input[type=range] { cursor:pointer; min-width:0 }
         <div class="seek"><span class="elapsed"></span><input type="range" min="0" max="1000" aria-label="Position"><span class="duration"></span></div>
       </div>
       <canvas class="edge" aria-hidden="true"></canvas>
-      <div class="notch"></div>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
         <fieldset>
-          <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
+          <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           <label>Edge colour<select data-opt="accent"><option value="ice">Ice violet</option><option value="art">Album colour</option></select></label>
           <label>Glow<input type="range" min="0" max="100" data-opt="glow"></label>
           <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
           <label>Sync <output></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
-          ${check("clock","Time and date")}${check("rail","Side controls")}${check("notch","Display notch")}
+          ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
           ${check("intro","Cover intro")}${check("reduce","Reduce motion")}
         </fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
@@ -463,7 +481,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     let lastClock = "", lastPlaying, lastMute, path, frame, playhead = 0, delay1, delay2, idle;
     let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, lastPaintPos = NaN, phase = 0;
     let tintRGB = [128,91,255];
-    let artSerial = 0, artUrl = "", originalSource = "";
+    let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
     const animations = new Set();
     function animate(node, frames, duration, easing = "cubic-bezier(.2,.8,.21,1)", delay = 0) {
       if (!motion() || !node?.animate) return;
@@ -487,15 +505,9 @@ input[type=range] { cursor:pointer; min-width:0 }
       const scale = Math.min(devicePixelRatio || 1, 1512 / w, 1000 / h);
       edge.width = Math.round(w * scale);
       edge.height = Math.round(h * scale);
-      const W = edge.width, H = edge.height, r = H * .014, a = W * .4395, b = W - a, y = H * .0335, c = y * .24;
+      const W = edge.width, H = edge.height, r = Math.min(W,H) * .014;
       path = new Path2D();
       path.moveTo(r, 1);
-      if (opts.notch) {
-        path.lineTo(a - c, 1); path.quadraticCurveTo(a, 1, a, c);
-        path.lineTo(a, y - c); path.quadraticCurveTo(a, y, a + c, y);
-        path.lineTo(b - c, y); path.quadraticCurveTo(b, y, b, y - c);
-        path.lineTo(b, c); path.quadraticCurveTo(b, 1, b + c, 1);
-      }
       path.lineTo(W - r, 1); path.quadraticCurveTo(W - 1, 1, W - 1, r);
       path.lineTo(W - 1, H - r); path.quadraticCurveTo(W - 1, H - 1, W - r, H - 1);
       path.lineTo(r, H - 1); path.quadraticCurveTo(1, H - 1, 1, H - r);
@@ -531,7 +543,8 @@ input[type=range] { cursor:pointer; min-width:0 }
 
     function fit() {
       thread.style.fontSize = "";
-      if (thread.firstChild) thread.firstChild.hidden = false;
+      const priors = [...thread.querySelectorAll(".prior")];
+      for (const prior of priors) prior.hidden = false;
       if (!thread.childElementCount || mode !== "live") return;
       const max = stage.clientHeight * (opts.clock ? .395 : .58);
       let size = parseFloat(getComputedStyle(thread).fontSize);
@@ -539,7 +552,11 @@ input[type=range] { cursor:pointer; min-width:0 }
         size = Math.max(12, size * max / thread.offsetHeight * .98);
         thread.style.fontSize = size + "px";
       }
-      if (thread.offsetHeight > max * 1.13 && thread.childElementCount > 1) thread.firstChild.hidden = true;
+      const dropFirst = [...priors.filter(node=>!node.classList.contains("map")), ...priors.filter(node=>node.classList.contains("map"))];
+      for (const node of dropFirst) {
+        if (thread.offsetHeight <= max * 1.13) break;
+        node.hidden = true;
+      }
       if (thread.offsetHeight > max * 1.15) {
         thread.style.fontSize = Math.max(10, size * max / thread.offsetHeight) + "px";
       }
@@ -582,48 +599,41 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
 
     function changeLine(i, jump) {
-      const old = thread.querySelector(".current"), oldRect = old?.getBoundingClientRect();
-      const line = lines[i], type = kind(line, opts.mode), prev = lines[i - 1];
+      const animateChange = !jump && motion() && playing();
+      const positions = new Map();
+      if (animateChange) for (const box of thread.children)
+        if (!box.hidden) positions.set(box.dataset.lyricIndex,box.getBoundingClientRect());
+      const rows = threadRows(lines,i,opts.mode);
       cursor = i;
       seen = 0;
       wordNodes = [];
-      thread.replaceChildren();
-      if (type === "rest") return;
-      const priorType = kind(prev, opts.mode);
-      let prior;
-      if (type !== "map" && priorType !== "rest" && line.at - prev.at < 12500) {
-        prior = makeBox(prev, priorType, true);
-        thread.appendChild(prior);
+      const frag = document.createDocumentFragment();
+      for (const { line,type,index } of rows) {
+        const node = makeBox(line,type,index !== i);
+        node.classList.add("thread-item");
+        node.dataset.lyricIndex = String(index);
+        frag.append(node);
       }
-      const box = makeBox(line, type, false);
-      thread.appendChild(box);
+      thread.replaceChildren(frag);
+      if (!rows.length) return;
+      const box = thread.lastElementChild, { type } = rows.at(-1);
       fit();
-      if (jump || !motion() || !playing()) return;
-      if (prior && oldRect?.height && !prior.hidden) {
-        const rect = prior.getBoundingClientRect();
-        const dx = oldRect.left - rect.left, dy = oldRect.bottom - rect.bottom;
-        animate(prior, [
-          { transform:`translate(${dx}px,${dy}px)` },
-          { transform:"translateY(-.16em)", offset:.78 },
-          { transform:"none" }
-        ], 330);
-        if (priorType === "map") animate(prior.querySelector(".tile"), [{height:"3.25em"},{height:".62em"}],260);
-      } else if (old && oldRect?.height) {
-        const ghost = old.cloneNode(true);
-        ghost.className += " ghost";
-        Object.assign(ghost.style, { position:"absolute", left:oldRect.left+"px", top:oldRect.top+"px",
-          fontSize:getComputedStyle(thread).fontSize, width:oldRect.width+"px", height:oldRect.height+"px", pointerEvents:"none" });
-        $(".scene").appendChild(ghost);
-        const a = animate(ghost,[{ opacity:.96 },{ transform:"translateY(-1.8em) scaleY(.23)", opacity:0, filter:"blur(6px)" }],173);
-        if (a) a.finished.then(() => ghost.remove(), () => ghost.remove());
-        else ghost.remove();
+      if (!animateChange) return;
+      for (const prior of thread.children) {
+        const from = positions.get(prior.dataset.lyricIndex);
+        if (!from?.height || prior.hidden || prior === box) continue;
+        const to = prior.getBoundingClientRect();
+        animate(prior,[{ transform:"translate("+(from.left-to.left)+"px,"+(from.bottom-to.bottom)+"px)" },
+          { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], 410,"cubic-bezier(.16,1,.3,1)");
+        if (prior.classList.contains("map") && Number(prior.dataset.lyricIndex) === i-1)
+          animate(prior.querySelector(".tile"),[{height:"3.25em"},{height:"1.72em"}],310,"cubic-bezier(.23,.8,.26,1)");
       }
       const map = type === "map", side = type === "in" ? -1 : 1;
       animate(box, [
-        { opacity:.02, transform:`translate(${side * .85}em,1.45em) rotate(${map ? 0 : 2 * side}deg) scale(.9,.79)`, filter:"blur(3px)" },
-        { opacity:1, transform:"translateY(-.08em) scale(1.021,1.012)", offset:.72, filter:"blur(0px)" },
+        { opacity:.02, transform:`translate(${side * .35}em,1.65em) scale(.96,.88)`, filter:"blur(3px)" },
+        { opacity:1, transform:"translateY(-.07em) scale(1.015,1.009)", offset:.72, filter:"blur(0px)" },
         { opacity:1, transform:"none", filter:"none" }
-      ], map ? 470 : 380, "cubic-bezier(.2,.72,.23,1)");
+      ], map ? 480 : 420, "cubic-bezier(.16,1,.3,1)");
       if (map) {
         animate(box.querySelector(".pin"),[{opacity:0,scale:.25},{opacity:1,scale:1.15},{scale:1}],355,undefined,160);
         animate(box.querySelector(".place"),[{opacity:0,transform:"translateY(.7em)"},{opacity:1,transform:"none"}],265,undefined,280);
@@ -817,11 +827,20 @@ input[type=range] { cursor:pointer; min-width:0 }
       const v = Math.round(100 * get("getVolume", .6));
       $(".volume span").style.height = (mute ? 0 : v) + "%";
       if (root.activeElement !== $(".volume input")) $(".volume input").value = v;
-      if (!dragging) {
+      if (opts.timeline && !dragging) {
         $(".seek input").value = Math.round(playhead / Math.max(1,total()) * 1000);
         $(".elapsed").textContent = format(playhead);
       }
-      $(".duration").textContent = format(total());
+      if (opts.timeline) $(".duration").textContent = format(total());
+    }
+    function updateCover(pos,force=false) {
+      if (!force && (!motion() || pos === lastCoverPos)) return;
+      lastCoverPos = pos;
+      const [x,y,art,back] = coverPose(pos,motion());
+      wall.style.setProperty("--art-x",x.toFixed(3)+"%");
+      wall.style.setProperty("--art-y",y.toFixed(3)+"%");
+      wall.style.setProperty("--art-scale",art.toFixed(5));
+      wall.style.setProperty("--back-scale",back.toFixed(5));
     }
     function tick(now) {
       if (!active) return;
@@ -835,6 +854,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           lastFrame = now;
           playhead = msNow();
           renderLyrics(playhead);
+          if (now-lastCoverFrame>=30) { updateCover(playhead); lastCoverFrame=now; }
           paint(playhead, now, lastPlaying);
         }
       }
@@ -851,14 +871,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       $(".clock").hidden = !opts.clock;
       $(".rail").hidden = !opts.rail;
-      $(".notch").hidden = !opts.notch;
+      $(".seek").hidden = !opts.timeline;
+      if (!opts.timeline) dragging = false;
       stage.classList.toggle("still", !motion());
       stage.style.setProperty("--shade", clamp(opts.shade,0,85) / 100);
       stage.style.setProperty("--glow", clamp(opts.glow,0,100) / 100);
       $("output").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
       for (const n of ["clock","glow"]) $(".dock [data-do=" + n + "]").setAttribute("aria-pressed", String(!!opts[n]));
       if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
-      if (!key || key === "notch" || key === "clock") resize();
+      if (!key || key === "clock") resize();
+      if (!key || key === "reduce") updateCover(msNow(),true);
       lastPaint = -Infinity;
       if (!key || ["mode","offset","reduce"].includes(key)) {
         cursor = -2;
