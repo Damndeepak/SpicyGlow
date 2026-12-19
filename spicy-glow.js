@@ -1,13 +1,35 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
 
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const stamp = (m, s, f = "") => (+m * 60 + +s) * 1000 + +f.padEnd(3, "0");
+  const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined,{granularity:"grapheme"}) : null;
+  const graphemes = text => segmenter ? [...segmenter.segment(text)].map(x => x.segment) : Array.from(text);
+  const ease = x => { x = clamp(x,0,1); return x * x * (3 - 2 * x); };
+  // Original Spicy Lyrics V11 travel: advance, hold, recoil, advance.
+  function phaseTravel(f, energy = .5) {
+    f = clamp(f,0,1); energy = clamp(energy,0,1);
+    const hit = .23 + .14 * (1 - energy), hold = hit + .15;
+    const forward = .66 + .17 * energy, recoil = .085 + .13 * energy;
+    if (f < hit) return forward * ease(f / hit);
+    if (f < hold) return forward;
+    if (f < .69) return forward - recoil * ease((f - hold) / (.69 - hold));
+    return forward - recoil + (1 - forward + recoil) * ease((f - .69) / .31);
+  }
+  function letterCues(words,end) {
+    const out = [];
+    words.forEach(({at,word},i) => {
+      const next = Math.min(end,words[i+1]?.at ?? end), letters = graphemes(word.trim());
+      const step = Math.min(42,Math.max(0,next-at)*.75/Math.max(1,letters.length-1));
+      letters.forEach((letter,j) => out.push({at:at+j*step,letter}));
+    });
+    return out;
+  }
   // The rightmost cue at or before the playhead. Seeking never needs a replay.
   function indexAt(cues, ms) {
     let lo = 0, hi = cues.length;
@@ -67,9 +89,18 @@
     }));
   }
 
+  function matchesRecording(result, meta, seconds) {
+    const key = x => String(x ?? "").normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
+    return !!key(meta.title) && !!key(meta.artist_name) &&
+      key(result?.trackName) === key(meta.title) && key(result?.artistName) === key(meta.artist_name) &&
+      (!key(meta.album_title) || key(result?.albumName) === key(meta.album_title)) &&
+      typeof result?.duration === "number" && Number.isFinite(result.duration) &&
+      Math.abs(result.duration - seconds) <= 2;
+  }
+
   function estimate(text, start, span) {
     let chunks = text.match(/\S+\s*/gu) || [];
-    if (chunks.length === 1 && /[\u3040-\u30ff\u3400-\u9fff]/.test(text)) chunks = Array.from(text);
+    if (chunks.length === 1 && /[\u3040-\u30ff\u3400-\u9fff]/.test(text)) chunks = graphemes(text);
     const weights = chunks.map(c => 1 + Math.min(8, c.trim().length) * .09 + (/[.,!?]\s*$/u.test(c) ? .4 : 0));
     const sum = weights.reduce((a, b) => a + b, 0);
     let cursor = start;
@@ -100,7 +131,7 @@
       ) && r.tokens.map(t => t.word).join("").trim() === text;
       const end = r.end > r.at ? Math.min(next, r.end) : next;
       const words = timed ? r.tokens : estimate(text, r.at, Math.min(8500, end - r.at));
-      out.push({ at: r.at, text, words, timed: !!timed, n: count++ });
+      out.push({ at: r.at, text, words, letters:letterCues(words,end), timed: !!timed, n: count++ });
     }
     // Anchor the sequence on the first matching phrase, even when a
     // recording includes extra vocal lines before the conversation.
@@ -120,7 +151,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -165,7 +196,8 @@ input[type=range] { cursor:pointer; min-width:0 }
 .wall { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse at 32% 16%,#6787b5,transparent 64%),linear-gradient(155deg,#092964,#945766 70%,#1c152c); }
 .art, .back { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)) }
-.back { object-fit:cover; filter:blur(4.5vmin) saturate(1.08); transform:scale(1.14) }
+.back { object-fit:cover; filter:blur(5.4vmin) saturate(1.22); transform:scale(1.21) }
+.live .wall::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 55% 43%,transparent 14%,#080d1f36 68%,#0505129e 100%),radial-gradient(ellipse at 28% 21%,#d7e4ff24,transparent 46%); }
 .shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
 .stage:not(.live) .shade { background:linear-gradient(180deg,#05071105 24%,#05071008 51%,#02030ca6 100%) }
 .stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; box-shadow:0 0 5px #ffffff66,0 0 65px #adceff4a }
@@ -193,7 +225,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .wide .dock { bottom:9.2% }
 .dock button { width:clamp(26px,4.1vmin,60px) }
 .edge { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; mix-blend-mode:screen; opacity:var(--glow,.8); transition:opacity .5s }
-.live .edge { opacity:calc(var(--glow,.8)*.52) }
+.live .edge { opacity:var(--glow,.8) }
 .notch { position:absolute; width:12.1%; height:3.35%; left:43.95%; top:0; background:#010104; border-radius:0 0 .72vmin .72vmin; z-index:4; pointer-events:none }
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
@@ -212,8 +244,9 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext }
-.word { display:inline-block; vertical-align:baseline; max-width:100%; white-space:pre-wrap; opacity:0; transform-origin:center 85% }
-.word.read { opacity:1 }
+.letter { color:transparent; opacity:0; transition:color 95ms cubic-bezier(.22,.61,.36,1), opacity 95ms ease-out }
+.letter.read { color:inherit; opacity:1 }
+.letter.snap { transition:none }
 .map { width:76%; max-width:76%; border-radius:1.03em; overflow:hidden; align-self:flex-end;
   background:#20232bf7; box-shadow:0 .1em .38em #09091824; position:relative; transform-origin:80% 65% }
 .tile { position:relative; height:3.25em; overflow:hidden; background:#0d457e; transform-origin:bottom }
@@ -428,7 +461,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     let active = true, mode = "", track = "", serial = 0, lookup, lines = [], beats = [], albumHue = "#9273ff";
     let cursor = -2, seen = 0, wordNodes = [], lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
     let lastClock = "", lastPlaying, lastMute, path, frame, playhead = 0, delay1, delay2, idle;
-    let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, phase = 0;
+    let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, lastPaintPos = NaN, phase = 0;
+    let tintRGB = [128,91,255];
     let artSerial = 0, artUrl = "", originalSource = "";
     const animations = new Set();
     function animate(node, frames, duration, easing = "cubic-bezier(.2,.8,.21,1)", delay = 0) {
@@ -471,29 +505,28 @@ input[type=range] { cursor:pointer; min-width:0 }
       fit();
     }
 
-    // One capped backing store and a single outline. A beat advances the
-    // sweep, briefly holds, then recoils before the next attack.
-    function paint(pos, now, running) {
-      if (!path || !ctx || !opts.glow || (lastPaint > -Infinity && (!running || !motion() || now - lastPaint < 15))) return;
-      lastPaint = now;
-      const W = edge.width, H = edge.height;
-      const n = indexAt(beats, pos), beat = beats[n];
-      const f = beat ? clamp((pos - beat.at) / beat.length, 0, 1) : 0;
-      const travel = f < .23 ? .74 * Math.sin(f * 6.83) : f < .42 ? .74 :
-        f < .67 ? .74 - .13 * (f - .42) / .25 : .61 + .39 * (f - .67) / .33;
-      if (motion()) phase = beat && pos < beat.at + beat.length + 100 ? (n + travel) * .86 : pos * .0016;
-      const grad = ctx.createConicGradient(phase - 2.12, W * .5, H * .5);
-      const tint = opts.accent === "art" ? albumHue : "#805bff";
-      for (const [stop, color] of [[0,"#c4daff00"],[.16,tint+"25"],[.21,tint],[.29,"#cadcff"],
-        [.39,"#ffffff"],[.53,"#c1dfff"],[.64,"#e1eaff"],[.715,tint],[.82,tint+"00"],[1,tint+"00"]]) grad.addColorStop(stop, color);
-      ctx.clearRect(0, 0, W, H);
-      ctx.strokeStyle = grad;
-      const pulse = beat ? 1 + .24 * Math.exp(-7 * f) : 1;
-      for (const [size, alpha] of [[.072,.022],[.057,.025],[.044,.038],[.034,.056],[.026,.08],[.019,.13],[.014,.19],[.010,.29],[.007,.43],[.004,.95]]) {
-        ctx.globalAlpha = alpha;
-        ctx.lineWidth = Math.max(1.5, H * size * pulse);
-        ctx.stroke(path);
+    // Wide feathered bloom, capped backing store, no independent clock.
+    function paint(pos,now,running) {
+      if (!path || !ctx || !opts.glow) return;
+      if (lastPaint > -Infinity && (now-lastPaint < 15 || !motion() || (!running && pos === lastPaintPos))) return;
+      const dt = Math.min(100,Math.max(16,now-lastPaint));
+      lastPaint = now; lastPaintPos = pos;
+      const W=edge.width,H=edge.height,size=Math.min(W,H);
+      const n=indexAt(beats,pos),beat=beats[n],real=beat && pos<beat.at+beat.length+100;
+      const f=real ? clamp((pos-beat.at)/beat.length,0,1) : 0;
+      phase=motion() ? (real?n+phaseTravel(f):pos/670)*.82 : 0;
+      const target=(opts.accent==='art'?albumHue:'#805bff').slice(1).match(/../g).map(x=>parseInt(x,16));
+      tintRGB=tintRGB.map((c,i)=>c+(target[i]-c)*(motion()&&running?1-Math.exp(-dt/155):1));
+      const tint=a=>'rgba('+tintRGB.map(Math.round).join(',')+','+a+')';
+      const grad=typeof ctx.createConicGradient==='function'?ctx.createConicGradient(phase-2.12,W*.5,H*.5):null;
+      if(grad)for(const [stop,color] of [[0,tint(0)],[.11,tint(.09)],[.18,tint(.3)],[.28,tint(.82)],[.39,'#e3eeff'],[.46,'#fcfdff'],[.57,'#c4d7ff'],[.68,tint(.83)],[.79,tint(.36)],[.9,tint(.06)],[1,tint(0)]])grad.addColorStop(stop,color);
+      ctx.clearRect(0,0,W,H);
+      ctx.strokeStyle=grad||tint(.72);
+      const pulse=real&&motion()?1+.16*(1-ease(f)):1;
+      for(const [width,alpha] of [[.14,.024],[.111,.039],[.087,.051],[.066,.073],[.048,.105],[.034,.14],[.023,.18],[.015,.24],[.009,.34],[.004,.48]]){
+        ctx.globalAlpha=alpha;ctx.lineWidth=Math.max(1.5,size*width*pulse);ctx.stroke(path);
       }
+      ctx.globalAlpha=1;
     }
 
     function fit() {
@@ -526,16 +559,24 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (prior) phrase.textContent = line.text;
       else {
         phrase.setAttribute("aria-label", line.text);
-        wordNodes = line.words.map(t => {
-          const span = document.createElement("span");
-          span.className = "word";
-          // Keep spaces outside inline blocks so a line can wrap cleanly.
-          const before = t.word.match(/^\s*/)[0], after = t.word.match(/\s*$/)[0];
-          span.textContent = t.word.trim();
-          span.setAttribute("aria-hidden","true");
-          phrase.append(before, span, after);
-          return span;
-        });
+        const group = document.createElement("span");
+        group.setAttribute("aria-hidden","true");
+        wordNodes = [];
+        const shown = document.createDocumentFragment();
+        for (const { word } of line.words) {
+          const before = word.match(/^\s*/u)[0], after = word.match(/\s*$/u)[0];
+          shown.append(before);
+          for (const letter of graphemes(word.trim())) {
+            const span = document.createElement("span");
+            span.className = "letter";
+            span.textContent = letter;
+            shown.append(span);
+            wordNodes.push(span);
+          }
+          shown.append(after);
+        }
+        group.append(shown);
+        phrase.append(group);
       }
       return box;
     }
@@ -557,7 +598,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const box = makeBox(line, type, false);
       thread.appendChild(box);
       fit();
-      if (jump || !motion()) return;
+      if (jump || !motion() || !playing()) return;
       if (prior && oldRect?.height && !prior.hidden) {
         const rect = prior.getBoundingClientRect();
         const dx = oldRect.left - rect.left, dy = oldRect.bottom - rect.bottom;
@@ -579,10 +620,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       const map = type === "map", side = type === "in" ? -1 : 1;
       animate(box, [
-        { opacity:.03, transform:`translate(${side * 1.15}em,2.3em) rotate(${map ? 0 : 5 * side}deg) scale(.72,.34)`, filter:"blur(6px)" },
-        { opacity:1, transform:"translateY(-.1em) scale(1.035,1.02)", offset:.7, filter:"blur(0px)" },
+        { opacity:.02, transform:`translate(${side * .85}em,1.45em) rotate(${map ? 0 : 2 * side}deg) scale(.9,.79)`, filter:"blur(3px)" },
+        { opacity:1, transform:"translateY(-.08em) scale(1.021,1.012)", offset:.72, filter:"blur(0px)" },
         { opacity:1, transform:"none", filter:"none" }
-      ], map ? 425 : 315, "cubic-bezier(.2,.66,.21,1)");
+      ], map ? 470 : 380, "cubic-bezier(.2,.72,.23,1)");
       if (map) {
         animate(box.querySelector(".pin"),[{opacity:0,scale:.25},{opacity:1,scale:1.15},{scale:1}],355,undefined,160);
         animate(box.querySelector(".place"),[{opacity:0,transform:"translateY(.7em)"},{opacity:1,transform:"none"}],265,undefined,280);
@@ -596,20 +637,17 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastMs = time;
       if (cursor !== i) changeLine(i, jump);
       if (!line || line.rest) return;
-      const limit = motion() ? indexAt(line.words, time) + 1 : line.words.length;
-      while (seen > limit) wordNodes[--seen].classList.remove("read");
+      const limit = motion() ? indexAt(line.letters,time) + 1 : line.letters.length;
+      const snap = jump || !playing();
+      while (seen > limit) {
+        const node = wordNodes[--seen];
+        node.classList.add("snap");
+        node.classList.remove("read");
+      }
       while (seen < limit) {
-        const node = wordNodes[seen], cue = line.words[seen++];
+        const node = wordNodes[seen++];
+        node.classList.toggle("snap",snap);
         node.classList.add("read");
-        if (!jump && motion() && time - cue.at < 210) {
-          const last = seen === line.words.length;
-          animate(node, [
-            { opacity:0, transform:"translateY(.42em) scale(.78)", filter:"blur(4px)" },
-            { opacity:1, transform:`translateY(-.04em) scale(${last ? 1.13 : 1.035})`, filter:"blur(0)", offset:.65 },
-            { opacity:1, transform:"none", filter:"none" }
-          ], last ? 265 : 178);
-          if (last) thread.querySelector(".current")?.classList.add("ping");
-        }
       }
     }
 
@@ -627,8 +665,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".fallback").hidden = !!lines.length;
       const exact = lines.filter(l => l.timed).length;
       const count = lines.filter(l => !l.rest).length;
-      note(!count ? provider : source + " · " + (exact === count ? "Word timestamps" :
-        exact ? "Mixed word and line timing" : "Line sync · estimated words"));
+      note(!count ? provider : source + " · " + (exact === count ? "Provider word sync · estimated letters" :
+        exact ? "Mixed word and line sync · estimated letters" : "Line sync · estimated words and letters"));
       renderLyrics(msNow());
     }
     async function onlineLyrics(id, meta, token, signal) {
@@ -637,7 +675,8 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (valid()) setRows([], track ? "Open a timed LRC file for this track" : "Play a track in Spotify");
         return;
       }
-      let timer;
+      let timer, nativeAvailable = false;
+      const duration = total();
       try {
         const url = "https://spclient.wg.spotify.com/color-lyrics/v2/track/" + id + "?format=json&vocalRemoval=false&market=from_token";
         const response = await Promise.race([S.CosmosAsync?.get(url), new Promise(resolve => { timer = setTimeout(resolve, 5800); })]);
@@ -645,14 +684,15 @@ input[type=range] { cursor:pointer; min-width:0 }
         const rows = spotifyRows(response);
         if (rows.some(row => row.text.trim() && Number.isFinite(row.at))) {
           setRows(rows, "Spotify");
-          if (lines.length) return;
+          nativeAvailable = !!lines.length;
+          if (lines.some(l => l.timed)) return;
         }
       } catch {} finally { clearTimeout(timer); }
       if (!valid()) return;
-      if (opts.lrclib && meta.title && meta.artist_name && total()) {
-        note("Checking LRCLIB…");
+      if (opts.lrclib && meta.title && meta.artist_name && duration) {
+        if (!nativeAvailable) note("Checking LRCLIB…");
         const params = new URLSearchParams({ track_name:meta.title, artist_name:meta.artist_name,
-          album_name:meta.album_title || "", duration:String(Math.round(total() / 1000)) });
+          album_name:meta.album_title || "", duration:String(Math.round(duration / 1000)) });
         const stop = new AbortController(), abort = () => stop.abort();
         signal.addEventListener("abort", abort, { once:true });
         const timeout = setTimeout(abort, 7200);
@@ -662,13 +702,17 @@ input[type=range] { cursor:pointer; min-width:0 }
           });
           const result = r.ok ? await r.json() : null;
           if (!valid()) return;
-          if (result?.syncedLyrics && result.syncedLyrics.length < 512000) {
-            setRows(parseLRC(result.syncedLyrics), "LRCLIB");
-            if (lines.length) return;
+          if (matchesRecording(result,meta,duration/1000) && typeof result.syncedLyrics === "string" && result.syncedLyrics.length < 512000) {
+            const rows = parseLRC(result.syncedLyrics);
+            const candidate = timeline(rows,duration);
+            if (candidate.some(l => !l.rest) && (!nativeAvailable || candidate.some(l => l.timed))) {
+              setRows(rows,"LRCLIB");
+              return;
+            }
           }
         } catch {} finally { clearTimeout(timeout); signal.removeEventListener("abort", abort); }
       }
-      if (valid()) setRows([], opts.lrclib ? "No synced lyrics available · Open an LRC file" :
+      if (valid() && !nativeAvailable) setRows([], opts.lrclib ? "No synced lyrics available · Open an LRC file" :
         "No synced lyrics · Open an LRC file or enable LRCLIB");
     }
     function cover(meta) {
