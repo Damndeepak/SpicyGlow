@@ -1,6 +1,6 @@
 # SpicyGlow
 
-A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Words arrive in dark and blue bubbles, then a map card folds away to make room for the reply.
+A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics appear letter by letter in dark and blue bubbles, then a map card folds away to make room for the reply. The soft neon edge uses the original Spicy Lyrics V11 advance, hold and recoil motion.
 
 **[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
@@ -8,7 +8,7 @@ Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + A
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.0.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.1.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -23,11 +23,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/42a06a37d4b6c20bec68c79964594b10075fefc1/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2762dfddfc17e052a7c2d2ea6a440a7bef3bd8b1/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne 'd4e34c418bcef6f11c1dfdb4d44299cea01d06fbb32822a2863e66e88da03559') {
-            throw 'The download did not match v1.0.0. Nothing installed.'
+        if ($hash -ne '27e0eaab590f68be367636eb4e26521127dd42007a6a08ab3031a52b03811bfb') {
+            throw 'The download did not match v1.1.0. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -79,10 +79,10 @@ Move the pointer to reveal the seek bar and top-right controls. Use the side con
 
 ## Lyrics and privacy
 
-- SpicyGlow asks the Spotify client for synced lyrics while the view is open. Availability depends on the track, account and client version. The settings panel reports the timing source. With line timing, the animation estimates each word's position within that line.
+- SpicyGlow asks the Spotify client for synced lyrics while the view is open. Availability depends on the track, account and client version. The settings panel reports the timing source. Valid word or syllable timings are used when available. Individual letters are animated between those timings; with line-only timing, word positions are estimated too.
 - **Open LRC** loads a local timed file for the current track. Enhanced LRC can supply individual word times. The file stays in memory until a track change, reload or exit. Use **Reload lyrics** to return to the online provider.
-- **Try LRCLIB if missing** is off by default. Enabling it allows a lookup at [LRCLIB](https://lrclib.net/docs) using title, artist, album and duration if Spotify has no synced lyrics. Local tracks skip this lookup.
-- The edge light follows beat analysis where available. Otherwise it sweeps with playback time. Reduced motion disables the sweep and individual word effects.
+- **Try LRCLIB if missing** is off by default. Enabling it allows a lookup at [LRCLIB](https://lrclib.net/docs) using title, artist, album and duration when Spotify has no usable synced lyrics or supplies line timing only. It rejects mismatched recording metadata or durations. Native line timing stays unless the matching LRC has better word-level cues. LRCLIB Lyricsfile YAML isn’t parsed in this version. Local tracks skip this lookup.
+- The edge light follows beat analysis where available. Otherwise it sweeps with playback time. Reduced motion disables the sweep and letter-by-letter reveal.
 - The map is an original illustration with a fixed Central Park label. The extension does not request location, microphone access or credentials. It stores display preferences locally.
 
 An example of word timing in a local file follows.
