@@ -64,10 +64,12 @@ const { mkdirSync } = require("node:fs");
     await page.locator(".file").setInputFiles({name:"sample.lrc",mimeType:"text/plain",
       buffer:Buffer.from("[00:00]<00:00>Hello <00:02>world\n[00:08]End")});
     await seek(900);
-    await visible(".word.read");
-    assert.equal(await page.locator(".word.read").count(),1);
+    await visible(".letter.read");
+    assert.equal(await page.locator(".letter.read").count(),5);
     await seek(2600);
-    await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".word.read").length === 2);
+    await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".letter.read").length === 10);
+    await seek(30);
+    await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".letter.read").length === 1);
     await page.evaluate(() => {
       const s = window.Spicetify;
       s.CosmosAsync.get = async () => null;
