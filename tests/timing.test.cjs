@@ -58,3 +58,7 @@ test("blank timestamps and duplicate cues keep the first non-empty line", () => 
   assert.deepEqual(lines.map(l=>l.text),["A","C",undefined]);
   assert.equal(lines[2].rest,true);
 });
+test("a spoken intro does not change the order around an anchored map", () => {
+  const lines = timeline(parseLRC("[00:00]Intro\n[00:01]Question\n[00:02]Answer\n[00:03]Central Park\n[00:05]Follow up"));
+  assert.deepEqual(lines.slice(1).map(l => kind(l,"mixed")),["in","out","map","out"]);
+});

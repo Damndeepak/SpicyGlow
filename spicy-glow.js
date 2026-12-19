@@ -102,16 +102,21 @@
       const words = timed ? r.tokens : estimate(text, r.at, Math.min(8500, end - r.at));
       out.push({ at: r.at, text, words, timed: !!timed, n: count++ });
     }
+    // Anchor the sequence on the first matching phrase, even when a
+    // recording includes extra vocal lines before the conversation.
+    const anchor = out.find(l => !l.rest && /\b(broke my heart|central park|new york)\b/i.test(l.text));
+    if (anchor) {
+      for (const l of out) if (!l.rest) l.phase = ((l.n - anchor.n + 2) % 6 + 6) % 6;
+    }
     return out;
   }
 
-  // Retain musical line numbers across rests, and let an explicit heart
-  // reference land on the map even when a recording has a spoken intro.
   function kind(line, mode) {
     if (!line || line.rest) return "rest";
     if (mode === "map") return "map";
-    if (mode === "mixed" && (line.n % 6 === 2 || /\b(broke my heart|central park|new york)\b/i.test(line.text))) return "map";
-    return line.n % 2 === 0 ? "in" : "out";
+    const phase = mode === "mixed" ? (line.phase ?? line.n % 6) : line.n;
+    if (mode === "mixed" && phase === 2) return "map";
+    return phase % 2 === 0 ? "in" : "out";
   }
 
   if (typeof window === "undefined") {
@@ -484,7 +489,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       ctx.clearRect(0, 0, W, H);
       ctx.strokeStyle = grad;
       const pulse = beat ? 1 + .24 * Math.exp(-7 * f) : 1;
-      for (const [size, alpha] of [[.065,.034],[.042,.06],[.028,.11],[.019,.17],[.012,.29],[.008,.51],[.004,.95]]) {
+      for (const [size, alpha] of [[.072,.022],[.057,.025],[.044,.038],[.034,.056],[.026,.08],[.019,.13],[.014,.19],[.010,.29],[.007,.43],[.004,.95]]) {
         ctx.globalAlpha = alpha;
         ctx.lineWidth = Math.max(1.5, H * size * pulse);
         ctx.stroke(path);
@@ -667,7 +672,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         "No synced lyrics · Open an LRC file or enable LRCLIB");
     }
     function cover(meta) {
-      const raw = meta.image_xlarge_url || meta.image_large_url || meta.image_url || "";
+      const raw = String(meta.image_xlarge_url || meta.image_large_url || meta.image_url || "");
       if (raw === originalSource && artUrl) return;
       originalSource = raw;
       const image = raw.replace(/^spotify:image:([a-f\d]+)$/i, "https://i.scdn.co/image/$1");
@@ -709,7 +714,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!active) return;
       const item = P.data?.item, uri = item?.uri || "", meta = item?.metadata || {};
       if (!force && uri === track) {
-        if (!artUrl && !originalSource && (meta.image_url || meta.image_large_url || meta.image_xlarge_url)) cover(meta);
+        const available = meta.image_xlarge_url || meta.image_large_url || meta.image_url;
+        if (available && available !== originalSource) cover(meta);
         return;
       }
       const different = uri !== track;
@@ -807,7 +813,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       stage.style.setProperty("--glow", clamp(opts.glow,0,100) / 100);
       $("output").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
       for (const n of ["clock","glow"]) $(".dock [data-do=" + n + "]").setAttribute("aria-pressed", String(!!opts[n]));
-      if (key === "accent" && opts.accent === "art") color(track);
+      if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
       if (!key || key === "notch" || key === "clock") resize();
       lastPaint = -Infinity;
       if (!key || ["mode","offset","reduce"].includes(key)) {
@@ -856,7 +862,9 @@ input[type=range] { cursor:pointer; min-width:0 }
       else host.requestFullscreen?.().catch(() => S.showNotification?.("Use Spotify’s fullscreen control if fullscreen is unavailable."));
     }
     function seek(ms) {
-      P.seek(clamp(Math.round(ms), 0, total()));
+      if (!total()) return;
+      const target = clamp(Math.round(ms), 0, total());
+      P.seek(target === 1 ? 0 : target);
       lastMs = -Infinity;
       lastPaint = -Infinity;
       lastPoll = -Infinity;
@@ -980,7 +988,11 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (++attempts < 100) setTimeout(register,500);
         return;
       }
-      new S.Topbar.Button("SpicyGlow (Ctrl+Alt+L)",icon("chat"),toggle,false,true);
+      try {
+        new S.Topbar.Button("SpicyGlow (Ctrl+Alt+L)",icon("chat"),toggle,false,true);
+      } catch (error) {
+        console.warn("SpicyGlow could not add its button. Try Ctrl+Alt+L.", error);
+      }
     }
     register();
   }
