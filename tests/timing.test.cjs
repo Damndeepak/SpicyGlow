@@ -129,10 +129,10 @@ test("cover drift follows playback time, with a steady reduced-motion pose", () 
 test("quick bubble entrance has bounded squash, overshoot and final rest", () => {
   const { entrance,bubbleLead } = require("../spicy-glow.js");
   const out=entrance("out",1000), map=entrance("map",1000), incoming=entrance("in",1000);
-  assert.equal(out.duration,355);
-  assert.equal(map.duration,380);
+  assert.equal(out.duration,335);
+  assert.equal(map.duration,410);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.045,1\.071\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.026,1\.043\)/);
   assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
   assert.ok(entrance("out",120).duration<120);
   assert.equal(bubbleLead(100),10);
@@ -211,4 +211,16 @@ test("Silver Mono uses a silver edge palette without changing original custom co
   const opts={theme:"mono",accent:"mix",neonPair:"custom",neonA:"#123456",neonB:"#654321"};
   assert.deepEqual(neonColors(opts),["#c5cbd5","#eeebe3"]);
   assert.deepEqual(neonColors({...opts,theme:"original"}),["#123456","#654321"]);
+});
+
+test("reference word motion lifts above baseline once and settles at its original pose",()=>{
+  const {kineticPose,kineticDuration}=require("../spicy-glow.js");
+  for(const hero of [false,true]){
+    const duration=kineticDuration(hero);
+    assert.ok(kineticPose(0,1,hero)[2]>0);
+    assert.ok(kineticPose(duration*.55,1,hero)[2]<0);
+    const [alpha,x,y,k,tilt]=kineticPose(duration,1,hero);
+    assert.equal(alpha,1);assert.ok(Math.abs(x)+Math.abs(y)+Math.abs(tilt)<1e-8);assert.equal(k,1);
+    assert.deepEqual(kineticPose(0,1,hero,false),[1,0,0,1,0]);
+  }
 });
