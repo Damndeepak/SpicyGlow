@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.17
+// VERSION: 1.5.18
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -828,15 +828,23 @@
     "720-vertical":[720,1280,12_000_000],"1080-vertical":[1080,1920,24_000_000],"2160-vertical":[2160,3840,52_000_000],
     "1080-desktop":[1920,1080,24_000_000],"2160-desktop":[3840,2160,52_000_000]
   };
-  function phoneClipSettings(quality){
-    return {quality:quality==="2160-vertical"?"1080-vertical":quality==="2160-desktop"?"1080-desktop":quality,fps:30};
+  function phoneClipSettings(quality,fps=60){
+    return {quality:quality==="2160-vertical"?"1080-vertical":quality==="2160-desktop"?"1080-desktop":quality,fps:fps===30?30:60};
   }
-  function phoneClipArgs(input,seconds){
-    return ["-nostdin","-threads","1","-i",input,"-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
+  function phoneClipArgs(input,seconds,fps){
+    const fast=fps===60;
+    return ["-nostdin","-loglevel","verbose","-threads","1","-i",input,"-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
       "-map","0:v:0","-map","1:a:0","-sn","-dn","-shortest","-t",seconds,
-      "-vf","fps=30,format=yuv420p","-c:v","libx264","-threads","1","-preset","veryfast","-crf","17",
-      "-profile:v","high","-level:v","4.1","-maxrate","14M","-bufsize","24M",
-      "-c:a","aac","-b:a","96k","-movflags","+faststart","-y","clip.mp4"];
+      "-vf","fps="+(fast?60:30)+",format=yuv420p","-c:v","libx264","-threads","1","-preset","veryfast","-crf","17",
+      "-profile:v","high","-level:v",fast?"4.2":"4.1","-maxrate",fast?"18M":"14M","-bufsize","24M","-g",fast?"120":"60",
+      "-bf","0","-flags","+cgop","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709",
+      "-c:a","aac","-b:a","128k","-use_editlist","0","-movflags","+faststart","-y","clip.mp4"];
+  }
+  function phoneFramePacing(count,elapsedMs,largestGap){
+    return elapsedMs>0 && count/elapsedMs*1000>=54 && largestGap<=100;
+  }
+  function phoneEncoderPacing(stats){
+    return !!stats&&stats.out>0&&stats.duplicate<=Math.max(2,Math.floor(stats.out*.08));
   }
   function phoneClipWorker(){
     self.onmessage=async({data})=>{
@@ -846,9 +854,15 @@
           mainScriptUrlOrBlob:data.js+"#"+btoa(JSON.stringify({wasmURL:data.wasm,workerURL:""}))
         });
         m.FS.writeFile("capture",new Uint8Array(data.input));
-        m.setTimeout(220000);
-        m.exec(...phoneClipArgs("capture",data.seconds));
+        let stats=null;
+        m.setLogger(({message})=>{
+          const match=message.match(/(\d+) frames in, (\d+) frames out; (\d+) frames dropped, (\d+) frames duplicated/);
+          if(match)stats={out:+match[2],duplicate:+match[4]};
+        });
+        m.setTimeout(300000);
+        m.exec(...phoneClipArgs("capture",data.seconds,data.fps));
         if(m.ret!==0)throw Error("MP4 encoding failed");
+        if(data.fps===60&&!phoneEncoderPacing(stats)){self.postMessage({pacing:true});return;}
         const bytes=m.FS.readFile("clip.mp4");
         if(bytes.byteLength<64||bytes.byteLength>100*1024*1024||
           String.fromCharCode(...bytes.subarray(4,8))!=="ftyp")throw Error("Invalid MP4 output");
@@ -857,11 +871,11 @@
       }catch{self.postMessage({error:true});}
     };
   }
-  async function encodePhoneClip(blob,signal,duration){
+  async function encodePhoneClip(blob,signal,duration,fps){
     if(signal.aborted)throw Error("Clip cancelled.");
     const [[js,wasm],input]=await Promise.all([compatibilityRuntime(),blob.arrayBuffer()]);
     if(signal.aborted)throw Error("Clip cancelled.");
-    const code=phoneClipArgs.toString()+";("+phoneClipWorker.toString()+")()";
+    const code=phoneClipArgs.toString()+";"+phoneEncoderPacing.toString()+";("+phoneClipWorker.toString()+")()";
     const links=[URL.createObjectURL(new Blob([code],{type:"text/javascript"})),
       URL.createObjectURL(new Blob([js],{type:"text/javascript"})),URL.createObjectURL(new Blob([wasm],{type:"application/wasm"}))];
     let w;
@@ -869,7 +883,7 @@
       w=new Worker(links[0]);
       return await new Promise((resolve,reject)=>{
         const abort=()=>done(Error("Clip cancelled."));
-        const timer=setTimeout(()=>done(Error("Phone MP4 encoding timed out. Try a shorter clip or 720p.")),230000);
+        const timer=setTimeout(()=>done(Error("Phone MP4 encoding timed out. Try a shorter clip or 720p.")),310000);
         function done(error,saved){
           clearTimeout(timer);signal.removeEventListener("abort",abort);
           if(error)reject(error);else resolve(saved);
@@ -877,11 +891,12 @@
         signal.addEventListener("abort",abort,{once:true});
         w.onerror=()=>done(Error("Phone MP4 encoder unavailable in this Spotify build."));
         w.onmessage=({data})=>{
-          if(!(data.output instanceof ArrayBuffer))done(Error("Phone MP4 could not be encoded. Try 720p."));
+          if(data.pacing)done(Error("The encoder dropped too many frames for smooth 60 FPS. Try 720p at 60 FPS and keep Spotify in the foreground."));
+          else if(!(data.output instanceof ArrayBuffer))done(Error("Phone MP4 could not be encoded. Try 720p."));
           else done(null,new Blob([data.output],{type:"video/mp4"}));
         };
         if(signal.aborted){abort();return;}
-        w.postMessage({js:links[1],wasm:links[2],input,seconds:(duration/1000).toFixed(3)},[input]);
+        w.postMessage({js:links[1],wasm:links[2],input,seconds:(duration/1000).toFixed(3),fps},[input]);
       });
     }finally{
       w?.terminate();
@@ -1019,7 +1034,8 @@
       }
       if(document.fullscreenElement!==host){status("Sharing is ready. Press F for fullscreen, reopen Settings, then Capture Clip.");return;}
       const phone=format==="phone";
-      if(phone)({quality,fps}=phoneClipSettings(quality));
+      if(phone)({quality,fps}=phoneClipSettings(quality,fps));
+      const freshFrames=phone&&fps===60;
       const mimes=clipMimeOptions(phone?"auto":format,MediaRecorder);
       if(!mimes.length){status("That recording format is not supported here. Try Auto or WebM.");return;}
       const trackID=windowID();
@@ -1027,7 +1043,7 @@
       busy=true;
       const  cancel=new AbortController(),signal=cancel.signal;
       controller=cancel;
-      let output,video,canvas,rec,raf=0,started=false,sourceLost=null;
+      let output,video,canvas,rec,raf=0,videoCb=null,started=false,sourceLost=null;
       let wasPlaying=false,initialPosition=0,preview=false,captured=null,detail="";
       const original=()=>currentTrack()===trackID;
       const check=()=>{
@@ -1043,6 +1059,8 @@
         sourceLost=()=>cancel.abort();
         first.addEventListener("ended",sourceLost,{once:true});
         video=document.createElement("video");
+        if(freshFrames&&typeof video.requestVideoFrameCallback!=="function")
+          throw Error("This Spotify build cannot check 60 FPS window capture. Use 30 FPS or update the desktop app.");
         video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([first]);
         await video.play();
         await waitFor(()=>video.videoWidth>0,3000,signal,"The shared window did not provide video.");
@@ -1085,15 +1103,18 @@
         if(!ctx)throw Error("The export canvas is unavailable.");
         ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
         const scale=Math.min(w/origin[2],h/origin[3]),fw=origin[2]*scale,fh=origin[3]*scale;
-        const fill=()=>{ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);ctx.drawImage(video,...origin,(w-fw)/2,(h-fh)/2,fw,fh);};
+        ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);
+        const fill=()=>ctx.drawImage(video,...origin,(w-fw)/2,(h-fh)/2,fw,fh);
         fill();
         output=canvas.captureStream(0);
         let explicit=output.getVideoTracks()[0];
+        if(freshFrames&&typeof explicit?.requestFrame!=="function")
+          throw Error("This Spotify build cannot record frame-by-frame at 60 FPS. Use 30 FPS or update the desktop app.");
         if(typeof explicit?.requestFrame!=="function"){
           explicit?.stop();output=canvas.captureStream(fps);explicit=null;
         }
         try{output.getVideoTracks()[0].contentHint="detail";}catch{}
-        const ranked=await chooseClipCodec(mimes,w,h,fps,videoBitsPerSecond);
+        const ranked=freshFrames?mimes:await chooseClipCodec(mimes,w,h,fps,videoBitsPerSecond);
         check();
         for(const mimeType of ranked){
           try{rec=new MediaRecorder(output,{mimeType,videoBitsPerSecond});break;}catch{}
@@ -1124,7 +1145,19 @@
           }
           raf=requestAnimationFrame(pump);
         };
-        rec.start(200);pump(startWall);
+        let lastFresh=0,maxFreshGap=0,lastMedia=-Infinity;
+        const pumpFresh=(now,metadata)=>{
+          if(signal.aborted||finished)return;
+          if(video.videoWidth!==sourceWidth||video.videoHeight!==sourceHeight){ownProblem="Capture size changed.";cancel.abort();return;}
+          if(Number.isFinite(metadata.mediaTime)&&metadata.mediaTime>lastMedia){
+            if(lastFresh)maxFreshGap=Math.max(maxFreshGap,now-lastFresh);
+            lastFresh=now;lastMedia=metadata.mediaTime;
+            fill();explicit.requestFrame();presented++;
+          }
+          videoCb=video.requestVideoFrameCallback(pumpFresh);
+        };
+        rec.start(200);
+        if(freshFrames)videoCb=video.requestVideoFrameCallback(pumpFresh);else pump(startWall);
         started=true;
         if(!playing())await toggle();
         let reached=false,lastPos=start,lastCheck=performance.now();
@@ -1141,17 +1174,22 @@
         if(ownProblem)throw Error(ownProblem);
         check();
         if(!reached)throw Error("Spotify did not reach the end time.");
+        const captureElapsed=performance.now()-startWall;
+        const verifiedFps=Math.round(presented/Math.max(.001,captureElapsed/1000));
+        if(freshFrames&&!phoneFramePacing(presented,captureElapsed,maxFreshGap))
+          throw Error("Window shared about "+verifiedFps+" FPS or paused between frames. Try 720p at 60 FPS, keep Spotify visible, or choose 30 FPS. No choppy 60 FPS file saved.");
         if(rec.state!=="inactive")rec.stop();
         let timeout;
         const file=await Promise.race([result,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("The encoder did not finish saving.")),6000);})]).finally(()=>clearTimeout(timeout));
         if(!file.size)throw Error(format==="mp4"?"This player did not produce MP4 data. Use Auto or WebM.":"No video data was recorded. Try 30 FPS or 1080p.");
         const deliveredFps=presented/Math.max(.001,(performance.now()-startWall)/1000);
         if(deliveredFps<12)throw Error("Capture frame rate was too low. Try a smaller size or a lower frame rate.");
-        captured=file;detail=clipSourceLabel(origin,w,h);
+        captured=file;detail=clipSourceLabel(origin,w,h)+(freshFrames?" Capture: ~"+verifiedFps+" fresh frames/sec.":"");
       }catch(err){
         status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
       }finally{
         if(raf)cancelAnimationFrame(raf);
+        if(videoCb!==null)video.cancelVideoFrameCallback?.(videoCb);
 
         if(rec&&rec.state!=="inactive")try{rec.stop();}catch{}
         if(sourceLost)input.getVideoTracks()[0]?.removeEventListener("ended",sourceLost);
@@ -1174,8 +1212,8 @@
         if(signal.aborted)throw Error("Clip cancelled.");
         if(phone){
           status("Making a phone-friendly MP4 on this PC… First use downloads the encoder.");
-          captured=await encodePhoneClip(captured,signal,end-start);
-          detail+=" Phone MP4 · H.264 · 30 FPS.";
+          captured=await encodePhoneClip(captured,signal,end-start,fps);
+          detail+=" Phone MP4 · H.264 · "+fps+" FPS.";
         }
         if(signal.aborted)throw Error("Clip cancelled.");
         await onDone(captured,start,end,quality,fps,detail,title);
@@ -1718,7 +1756,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, phoneClipSettings, phoneClipArgs, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -2096,13 +2134,13 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
-            <small class="clip-phone-note">Phone MP4 is the default: up to 1080p at 30 FPS. For 4K or 60 FPS, choose Original recording under Export options.</small>
+            <small class="clip-phone-note">Phone MP4 defaults to 1080p / 60 FPS. If capture cannot keep up, try 720p / 60 FPS or select 30 FPS in Export options.</small>
             <small>Connect the Spotify window or your own tab once. Then press F for fullscreen and capture as many ranges as needed. Visual-only; no Spotify audio.</small>
             <footer><button type="button" class="clip-connect">Connect Spotify window</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
             <small class="clip-sharing" role="status">Window not connected.</small>
             <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download again</a></footer>
             <details class="settings-sub"><summary>Export options</summary>
-              <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">Up to 60 FPS</option><option value="30">Up to 30 FPS</option></select></label>
+              <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
               <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
             <small class="clip-folder-name">Save to: default Downloads</small>
@@ -2298,8 +2336,6 @@ input[type=range] { cursor:pointer; min-width:0 }
     const updateClipFormat=()=>{
       const phone=$(".clip-format").value==="phone";
       $(".clip-phone-note").hidden=!phone;
-      $(".clip-fps").disabled=phone;
-      if(phone)$(".clip-fps").value="30";
       for(const option of $(".clip-size").options)option.disabled=phone&&option.value.startsWith("2160");
       if(phone&&$(".clip-size").value.startsWith("2160"))$(".clip-size").value=phoneClipSettings($(".clip-size").value).quality;
     };
