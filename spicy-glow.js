@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.6
+// VERSION: 1.5.7
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -1113,7 +1113,10 @@ input[type=range] { cursor:pointer; min-width:0 }
 }
 .stage[data-canvas-frame="fit"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
 .wall.playing-cover .art { visibility:hidden }
-.art { object-fit:contain; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
+.art {
+  object-fit:cover; object-position:center;
+  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1));
+}
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
 .light-render .panel { background:#17182aed }
 .stage.mini .art { transform:scale(var(--art-scale,1)) }
