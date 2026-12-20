@@ -1,60 +1,58 @@
-const assert=require("node:assert/strict");
 const test=require("node:test");
-const {publicCanvasSource,findNativeCanvas,mountNativeCanvas}=require("../spicy-glow.js");
-const a="spotify:track:AAAAAAAAAAAAAAAAAAAAAA", b="spotify:track:BBBBBBBBBBBBBBBBBBBBBB";
-const first="https://canvaz.scdn.co/upload/artist/demo/video/aaaa.cnvs.mp4";
-const next="https://canvaz.scdn.co/upload/licensor/demo/video/bbbb.cnvs.mp4";
-function fixture(){
-  const events=new Map(), states=[];
-  let loads=0,plays=0;
-  const out={hidden:true,paused:true,readyState:0,src:"",
-    addEventListener:(i,f)=>events.set(i,f),
-    removeEventListener:(i)=>events.delete(i),
-    pause(){this.paused=true;},
-    play(){plays++;this.paused=false;return Promise.resolve();},
-    removeAttribute(k){this[k]="";},
-    load(){loads++;},
+const assert=require("node:assert/strict");
+const {looksLikeSpotifyCanvas,findNativeCanvas,mountNativeCanvas}=require("../spicy-glow.js");
+const a="spotify:track:AAAAAAAAAAAAAAAAAAAAAA",b="spotify:track:BBBBBBBBBBBBBBBBBBBBBB";
+const blob="blob:https://open.spotify.com/decoded-clip";
+function setup(){
+  const draws=[], callbacks=new Map();
+  let i=0,track=a,flag=true,marker=null;
+  const native={isConnected:true,readyState:4,videoWidth:450,videoHeight:800,duration:6.5,loop:false,mediaKeys:null,currentTime:0,currentSrc:blob,
+    closest(s){return s==="[data-track-uri]"?(marker?{getAttribute:()=>marker}:null):s.includes("canvas-renderer")&&flag?{}:null;},
+    requestVideoFrameCallback(cb){callbacks.set(++i,cb);return i;},
+    cancelVideoFrameCallback(id){callbacks.delete(id);}
   };
-  const input={loop:true, isConnected:true, readyState:4,currentSrc:first,closest:()=>null};
-  const doc={hidden:false,children:[input],querySelectorAll:()=>doc.children};
-  const mod=mountNativeCanvas(out,s=>states.push(s),doc);
-  return {out,input,doc,step:mod.step,close:mod.close,events,states,get loads(){return loads;},get plays(){return plays;}};
+  const doc={hidden:false,querySelectorAll:()=>doc.children,children:[native]};
+  const notes=[];
+  const ctx={drawImage(...x){draws.push(x)}};
+  const mirror={width:1,height:1,hidden:true,getContext:()=>ctx};
+  const run=mountNativeCanvas(mirror,s=>notes.push(s),doc,()=>track);
+  function frame(now,pos){const [id,f]=[...callbacks.entries()][0];callbacks.delete(id);f(now,{mediaTime:pos});}
+  return {native,doc,notes,run,mirror,draws,callbacks,ctx,frame,setTrack(s){track=s;},marker(s){marker=s;},explicit(x){flag=x;}};
 }
-test("accepts only already-loaded public, non-token Canvas CDN media",()=>{
-  assert.equal(publicCanvasSource(first),first);
-  assert.equal(publicCanvasSource(next),next);
-  for(const url of [first+"?token=example",first+"#part",first.replace("https:","http:"),first.replace("canvaz.scdn.co","canvaz.scdn.co.evil.example"),first.replace("https://","https://user:pass@"),first.replace(".cnvs",""),"blob:https://open.spotify.com/demo","https://music.apple.com/example","garbage"]){
-    assert.equal(publicCanvasSource(url),"");
-  }
+test("accepts a short native Canvas video whose source is not a public MP4 and loop is off",()=>{
+  const s=setup();
+  assert.equal(findNativeCanvas(s.doc,a).surface,s.native);
+  assert.equal(s.native.loop,false);
+  s.explicit(false);assert.equal(findNativeCanvas(s.doc,a),null);
+  s.native.currentSrc="https://canvaz.scdn.co/upload/artist/demo/video/aaaa.cnvs.mp4?x=y";
+  assert.equal(findNativeCanvas(s.doc,a).surface,s.native);
+  assert.equal(looksLikeSpotifyCanvas("https://canvaz.scdn.co.evil.example/video/aaaa.cnvs.mp4"),false);
+  s.native.mediaKeys={};assert.equal(findNativeCanvas(s.doc,a),null);
+  s.native.mediaKeys=null;s.marker(b);assert.equal(findNativeCanvas(s.doc,a),null);
+  assert.equal(findNativeCanvas(s.doc,"spotify:episode:AAAAAAAAAAAAAAAAAAAAAA"),null);
 });
-test("rejects non-track playback, DRM, incomplete or explicitly mismatched native video",()=>{
-  const q=fixture();
-  assert.equal(findNativeCanvas(q.doc,"spotify:episode:AAAA"),null);
-  q.input.mediaKeys={}; assert.equal(findNativeCanvas(q.doc,a),null);
-  delete q.input.mediaKeys; q.input.loop=false; assert.equal(findNativeCanvas(q.doc,a),null);
-  q.input.loop=true;
-  q.input.closest=()=>({getAttribute:()=>b}); assert.equal(findNativeCanvas(q.doc,a),null);
-  assert.deepEqual(findNativeCanvas(q.doc,b),{url:first,verified:true});
+test("renders already-decoded frames only, caps drawing, cancels on pause and hides on opt-out",()=>{
+  const s=setup();
+  s.run.step(a,true,true,0);assert.equal(s.mirror.hidden,true);
+  s.run.step(a,true,true,250);
+  assert.deepEqual(s.draws[0],[s.native,0,0,405,720]);assert.equal(s.mirror.hidden,false);assert.equal(s.notes.at(-1),"ready");
+  assert.equal(s.callbacks.size,1);
+  s.frame(255,.05);assert.equal(s.draws.length,1);
+  s.frame(300,.1);assert.equal(s.draws.length,2);
+  s.run.step(a,false,true,350);assert.equal(s.callbacks.size,0);
+  s.run.step(a,false,false,400);assert.equal(s.mirror.hidden,true);assert.equal(s.mirror.width,1);
 });
-test("loads only after a stable Canvas, clears immediately when disabled or switching tracks",()=>{
-  const q=fixture();
-  q.step(a,true,true,0);assert.equal(q.out.src,"");
-  q.step(a,true,true,500);assert.equal(q.out.src,first);assert.equal(q.out.hidden,true);
-  q.out.currentSrc=first;q.out.readyState=2;q.events.get("loadeddata")();
-  assert.equal(q.out.hidden,false);assert.equal(q.plays,1);
-  q.step(a,false,true,600); assert.equal(q.out.paused,true);
-  q.step(b,true,true,700);assert.equal(q.out.src,"");assert.equal(q.out.hidden,true);
-  q.step(b,true,true,1500);assert.equal(q.out.src,"");
-  q.input.currentSrc=next;q.step(b,true,true,1600);q.step(b,true,true,2000);assert.equal(q.out.src,next);
-  q.step(b,true,false,2300);assert.equal(q.out.src,"");assert.equal(q.states.at(-1),"off");
-  q.close();assert.equal(q.events.size,0);
+test("rejects stale frames across tracks, but explicitly bound reused clips work",()=>{
+  const s=setup();s.run.step(a,true,true,0);s.run.step(a,true,true,250);
+  s.setTrack(b);s.frame(310,.5);assert.equal(s.draws.length,1);
+  s.run.step(b,true,true,320);assert.equal(s.mirror.hidden,true);
+  s.run.step(b,true,true,680);assert.equal(s.mirror.hidden,true);
+  s.marker(b);s.run.step(b,true,true,750);s.run.step(b,true,true,1050);
+  assert.equal(s.mirror.hidden,false);s.run.close();assert.equal(s.callbacks.size,0);
 });
-test("an errored or removed native Canvas returns to the still",()=>{
-  const q=fixture();
-  q.step(a,true,true,0);q.step(a,true,true,500);
-  q.out.error={};q.out.currentSrc=first;
-  q.events.get("error")();assert.equal(q.out.src,"");
-  q.step(a,true,true,1100);assert.equal(q.out.src,"");
-  q.doc.children=[];q.step(a,true,true,1400);assert.equal(q.states.at(-1),"unavailable");
-  q.close();
+test("stops safely when the browser will not display a protected or unavailable frame",()=>{
+  const s=setup();s.ctx.drawImage=()=>{throw Error("not permitted");};
+  s.run.step(a,true,true,0);s.run.step(a,true,true,250);
+  assert.equal(s.mirror.hidden,true);assert.equal(s.callbacks.size,0);
+  assert.equal(s.notes.at(-1),"unavailable");
 });
