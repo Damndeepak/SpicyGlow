@@ -1200,13 +1200,18 @@
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"trim", canvasZoom:0, canvasX:50, canvasY:41, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"fill", canvasZoom:0, canvasX:50, canvasY:24, canvasFramingV2:true, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     if(saved?.lightRender===true&&!renderModes.includes(saved.renderMode))opts.renderMode="light";
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
+    if (!saved?.canvasFramingV2 && saved?.canvasFrame==="trim" &&
+        (saved.canvasZoom??0)===0 && (saved.canvasX??50)===50 && (saved.canvasY??41)===41) {
+      opts.canvasFrame=defaults.canvasFrame;opts.canvasY=defaults.canvasY;
+    }
+    opts.canvasFramingV2=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
   if(!["original","mono"].includes(opts.theme))opts.theme="original";
@@ -1518,7 +1523,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
-          <label class="canvas-frame-detail">Vertical framing<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
+          <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
           ${check("neonEnabled","Neon glow")}
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
