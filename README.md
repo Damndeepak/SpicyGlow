@@ -2,11 +2,11 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/827a2b87329bdef129c43565d342c256b74f9823/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31a2befeefdcf47b98fd9f8dac6d428ad706b996/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.3 theme and clean edges
+## v1.5.4 theme and clean edges
 
 In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
@@ -14,11 +14,11 @@ The cover image and Canvas now have sharp edges on a solid background. There is 
 
 **Box motion** still offers Quick Bubble, Message Slide, Glass Unfold and Soft Pop. **Kinetic Typography**, **Lyric width**, and Spotify Canvas are unchanged. Performance **Auto** switches between Full and Light based on local frame pacing. **Full** draws the moving neon at the display's available cadence with hardware-accelerated WebGL, including 120 Hz on capable hardware. When WebGL acceleration is unavailable, the player automatically uses a lower-rate 2D fallback. **Light** reduces edge render resolution and decorative animation work. No specific frame rate is guaranteed.
 
-### Spotify Canvas (experimental, Spotify Desktop)
+### Spotify Canvas (Spotify Desktop)
 
-In Spotify, enable **Settings → Display → Display short, looping visuals on tracks (Canvas)**. Open Spotify’s **Now Playing** side panel and wait for Canvas to appear there, then open SpicyGlow. Keep Spotify’s side panel open behind the overlay. In SpicyGlow, **Cover artwork → Spotify Canvas when available** uses supported looping Canvas media Spotify has already loaded for the track. **Original artwork** turns Canvas off without changing Spotify’s setting. Reduced motion also disables it.
+Turn on Canvas in Spotify's **Settings → Display** and leave Spotify’s **Now Playing** side panel open behind SpicyGlow. In SpicyGlow, choose **Settings → Cover artwork → Spotify Canvas when available**. This setting is on by default; choosing **Original artwork** shows the still. Reduced motion also switches to the still.
 
-The clip is Spotify’s artist-supplied visual; it may not match the album cover. SpicyGlow falls back to the still when Spotify does not expose a supported clip, including on some client versions or tracks. Nothing is fetched from Apple, no private API or account token is used, and no clip is saved. The release no longer surfaces local clip import. The offline demo does not have a live Spotify Canvas; Windows Spotify playback is not verified.
+SpicyGlow displays frames already available from Spotify’s native Canvas video. The video does not need to use a public MP4 link or a browser loop flag. It is neither downloaded again nor exported. Generic music videos, protected playback, and media we cannot identify as the current track's Canvas are ignored. If Spotify does not expose a suitable visual to the extension, the still stays visible and Settings reports it. Desktop client layouts may vary. Verified with a native-style browser fixture; actual Windows Spotify remains unverified.
 
 ## Install from Spicetify Marketplace
 
@@ -26,7 +26,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.3 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.4 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -41,11 +41,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/827a2b87329bdef129c43565d342c256b74f9823/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31a2befeefdcf47b98fd9f8dac6d428ad706b996/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne 'd011bc4804dc6e4f253f35637430e5f21e7b38d8e3a23b105ef88077184c49b9') {
-            throw 'The download did not match v1.5.3. Nothing installed.'
+        if ($hash -ne '07b2313acdfba81349144f58efc78401ecfe3f3c6c8d2271b421649992131479') {
+            throw 'The download did not match v1.5.4. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -63,7 +63,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/827a2b87329bdef129c43565d342c256b74f9823/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31a2befeefdcf47b98fd9f8dac6d428ad706b996/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
