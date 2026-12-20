@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.4.0
+// VERSION: 1.4.1
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -210,6 +210,23 @@
     if(speed==="ultra")return 1000/.92;
     return Math.max(400,duration>0?duration/12:1000/.07);
   }
+  const renderModes=["auto","full","light"];
+  function renderSample(state,ms) {
+    // Exclude resume/visibility gaps, and require multiple consistent windows.
+    if(!Number.isFinite(ms)||ms<=0||ms>1000) { state.elapsed=0;state.frames=0;state.misses=0;return state.light; }
+    state.elapsed+=ms;state.frames++;if(ms>27)state.misses++;
+    if(state.elapsed<1150)return state.light;
+    const rate=state.frames*1000/state.elapsed, misses=state.misses/state.frames;
+    if(!state.light) {
+      state.bad=rate<43||misses>.28?state.bad+1:0;
+      if(state.bad>=2){state.light=true;state.bad=0;state.good=0;}
+    } else {
+      state.good=rate>=54&&misses<.075?state.good+1:0;
+      if(state.good>=7){state.light=false;state.good=0;state.bad=0;}
+    }
+    state.elapsed=0;state.frames=0;state.misses=0;
+    return state.light;
+  }
   function bubbleLead(available, animate=true) {
     return animate ? Math.max(0,Math.min(112,Number.isFinite(available)?Math.floor(available*.10):112)) : 0;
   }
@@ -245,21 +262,23 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", lightRender:false, artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
+    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
   const opts = { ...defaults };
   
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    if(saved?.lightRender===true&&!renderModes.includes(saved.renderMode))opts.renderMode="light";
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
   } catch {}
   if(!boxOptions.includes(opts.boxStyle))opts.boxStyle="bubble";
+  if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const motion = () => !(reduced.matches || opts.reduce);
@@ -307,6 +326,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
 .back { object-fit:cover; filter:blur(2.6vmin) saturate(1.17); transform:scale(1.18) }
 .light-render .back { display:none }
+.light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
 .light-render .panel { backdrop-filter:none; background:#17182aed }
 .light-render .round,.light-render .seek,.light-render .dock button,.light-render .jump,.light-render .fallback { backdrop-filter:none }
 .stage.mini .art { transform:scale(var(--art-scale,1)) }
@@ -568,7 +588,9 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
           <label>Sync <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
           ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
-          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("lightRender","Light rendering")}${check("reduce","Reduce motion")}
+          <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
+          <small class="render-mode-note"></small>
+          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         ${window.SpicyCoverMotionPreview ? "" : `<fieldset>
           <small class="cover-status" role="status">No clip saved for this cover</small>
@@ -772,6 +794,17 @@ input[type=range] { cursor:pointer; min-width:0 }
     let source = "", pendingFileTrack = "", dragging = false;
     let rotor=null, rotorStyle="", rotorPeriod=0, rotorRun=false, textureKey="", edgeDiameter=0;
     let lastNeonTrack="", dirtyNeonPosition=true;
+    const budget={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
+    let lastRefresh=NaN, activeLight=false;
+    function setPerformance(light) {
+      activeLight=light;
+      stage.classList.toggle("light-render",light);
+      $(".render-mode-note").textContent=opts.renderMode==="auto"?
+        ("Auto is using "+(light?"Light":"Full")+" effects."):((light?"Light":"Full")+" effects selected.");
+    }
+    function resetSampling() {
+      lastRefresh=NaN;budget.elapsed=0;budget.frames=0;budget.misses=0;budget.bad=0;budget.good=0;
+    }
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
     const animations = new Set();
 
@@ -1157,6 +1190,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (run !== lastPlaying) {
         dirtyNeonPosition=true;
         lastPlaying = run;
+        resetSampling();
         stage.classList.toggle("pause", !run);
         for (const b of all(".play")) b.innerHTML = icon(run ? "pause" : "play");
       }
@@ -1194,7 +1228,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
       if(active&&!document.hidden)frame=requestAnimationFrame(tick);
     }
-    listen(document,"visibilitychange",()=>{videoStep();syncNeon(msNow(),playing());lastPoll=-Infinity;lastFrame=-Infinity;wakeFrame();});
+    listen(document,"visibilitychange",()=>{videoStep();syncNeon(msNow(),playing());lastPoll=-Infinity;lastFrame=-Infinity;resetSampling();wakeFrame();});
 
     function tick(now) {
       if (!active) return;
@@ -1204,11 +1238,18 @@ input[type=range] { cursor:pointer; min-width:0 }
           status(); videoStep(); syncNeon(msNow(),lastPlaying);
           lastPoll = now;
         }
+        if(opts.renderMode==="auto"&&lastPlaying&&motion()&&mode==="live"&&panel.hidden) {
+          if(Number.isFinite(lastRefresh)) {
+            const light=renderSample(budget,now-lastRefresh);
+            if(light!==activeLight)setPerformance(light);
+          }
+          lastRefresh=now;
+        } else if(Number.isFinite(lastRefresh))resetSampling();
         if (now - lastFrame >= (lastPlaying && motion() ? 14 : 48)) {
           lastFrame = now;
           playhead = msNow();
           renderLyrics(playhead);
-          if (now-lastCoverFrame>=(opts.lightRender?55:24)) { updateCover(playhead); lastCoverFrame=now; }
+          if (now-lastCoverFrame>=(activeLight?62:24)) { updateCover(playhead); lastCoverFrame=now; }
         }
       }
       scheduleFrame();
@@ -1243,7 +1284,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
       if (!key || key === "clock") resize();
       if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
-      stage.classList.toggle("light-render",opts.lightRender);
+      if(!key||key==="renderMode"){
+        if(key)resetSampling();
+        setPerformance(opts.renderMode==="light"||opts.renderMode==="auto"&&budget.light);
+      }
       $(".pair-picker").hidden=opts.accent!=="mix";
       $(".color-a").hidden=!(opts.accent==="custom"||opts.accent==="mix"&&opts.neonPair==="custom");
       $(".color-b").hidden=!(opts.accent==="mix"&&opts.neonPair==="custom");
@@ -1255,6 +1299,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!motion()) for (const a of animations) a.cancel();
       if(!key || key==="artSource" || key==="reduce") videoStep();
       if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
+      if(!key||key==="reduce"||key==="renderMode")wakeFrame();
     }
     function stopIntro() { clearTimeout(delay1); clearTimeout(delay2); }
     function view(next) {
