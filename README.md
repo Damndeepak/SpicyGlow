@@ -2,7 +2,7 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise letter by letter in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge has Normal, Strong and Ultra Strong speeds.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3156fda30e124aee4103f94854986332e33cbdf3/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/preview/bubble-motion-1.3.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2445df40bada420ee9a3b711e03f0e0e5abed66c/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/preview/bubble-motion-1.3.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
@@ -29,10 +29,10 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3156fda30e124aee4103f94854986332e33cbdf3/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2445df40bada420ee9a3b711e03f0e0e5abed66c/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '7bbead9dea73ffc01388155cc760f0784c5b0b1f38d2a657fe1850fb74c18cc5') {
+        if ($hash -ne '4b2cd7e7ed214c3c1dd8d0fd034e9669cef32885616a8f45b6caa8db3fca14e6') {
             throw 'The download did not match v1.3.0. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
@@ -51,7 +51,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3156fda30e124aee4103f94854986332e33cbdf3/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2445df40bada420ee9a3b711e03f0e0e5abed66c/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
