@@ -15,20 +15,27 @@ function setup({autoBlocked=false,withPickers=true}={}){
     }
     return controls.get(name);
   };
-  const file=(name,kind)=>({name,createWritable:async()=>{let payload;return {write:async blob=>{payload=blob},close:async()=>{writes.push({name,kind,payload})},abort:async()=>{}}}});
+  let badSize=false;
+  const file=(name,kind)=>{
+    let saved;
+    return {name,getFile:async()=>({size:badSize?0:saved.size}),createWritable:async()=>{
+      let payload;
+      return {write:async blob=>{payload=blob},close:async()=>{saved=payload;writes.push({name,kind,payload})},abort:async()=>{}};
+    }};
+  };
   let permission="granted",savedHandle=null,options={},rec;
   const window=withPickers?{
     showDirectoryPicker:async args=>{options.dir=args;return {name:"Downloads",queryPermission:async()=>permission,getFileHandle:async name=>file(name,"direct")}},
     showSaveFilePicker:async args=>{options.file=args;return file(args.suggestedName,"picker")}
   }:{};
   vm.runInNewContext(wiring,{
-    $:selector,window,URL,clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
+    $:selector,window,URL,setTimeout:()=>0,clearTimeout(){},clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
     listen:(node,event,fn)=>{node.listeners[event]=fn;},makeClipShare:()=>({}),makeClipRecorder:args=>{rec=args;return {save(){throw Error("Test capture failed");}};},
     stage:{},host:{},P:{},msNow:()=>0,playing:()=>true,seek(){},clipBounds:()=>[0,4500],clipTime:()=>0,total:()=>5000
   });
   const blob=new Blob([Buffer.from("sample video")],{type:"video/mp4"});
   return {selector,downloads,requests,writes,options,blob,
-    setPermission(p){permission=p},getHandle:()=>savedHandle,
+    setPermission(p){permission=p},setBadSize(){badSize=true},getHandle:()=>savedHandle,
     async exportClip(){await rec.onDone(blob,0,4500,"720-vertical",60,"Test","Demo")},
     async click(name){await selector(name).listeners.click()}
   };
@@ -71,4 +78,18 @@ test("an extension host with no native pickers can still request a normal downlo
  assert.equal(app.selector(".clip-save-as").hidden,true);
  assert.equal(app.selector(".clip-allow-downloads").hidden,true);
  assert.equal(app.downloads.length,1);
+});
+
+test("choosing Downloads after preview saves that clip and only shows success after size verification",async()=>{
+  const app=setup({autoBlocked:true});
+  await app.exportClip();
+  assert.equal(app.selector(".clip-saved-toast").textContent,"");
+  await app.click(".clip-allow-downloads");
+  assert.equal(app.writes[0].payload,app.blob);
+  assert.match(app.selector(".clip-saved-toast").textContent,/^Saved to Downloads: .*\.mp4$/);
+  const bad=setup({autoBlocked:true});
+  await bad.exportClip();bad.setBadSize();
+  await bad.click(".clip-allow-downloads");
+  assert.equal(bad.selector(".clip-saved-toast").textContent,"");
+  assert.match(bad.selector(".clip-status").textContent,/Could not save/);
 });
