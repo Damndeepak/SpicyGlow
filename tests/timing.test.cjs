@@ -129,10 +129,10 @@ test("cover drift follows playback time, with a steady reduced-motion pose", () 
 test("quick bubble entrance has bounded squash, overshoot and final rest", () => {
   const { entrance,bubbleLead } = require("../spicy-glow.js");
   const out=entrance("out",1000), map=entrance("map",1000), incoming=entrance("in",1000);
-  assert.equal(out.duration,330);
-  assert.equal(map.duration,365);
+  assert.equal(out.duration,355);
+  assert.equal(map.duration,380);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.034,1\.058\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.045,1\.071\)/);
   assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
   assert.ok(entrance("out",120).duration<120);
   assert.equal(bubbleLead(100),10);
@@ -188,4 +188,11 @@ test("Auto tolerates a 50 Hz screen and ignores isolated wake gaps", () => {
   const state={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
   for(let i=0;i<180;i++)renderSample(state,i%70===0?2000:20);
   assert.equal(state.light,false);
+});
+
+test("Neon gradients contain both user colours and degrade invalid values safely",()=>{
+  const {neonGradient}=require("../spicy-glow.js");
+  const sunset=neonGradient("#ff4d73","#ffb057");
+  assert.match(sunset,/#ff4d73/); assert.match(sunset,/#ffb057/);
+  assert.match(neonGradient("invalid"),/#805bff/);
 });
