@@ -2,11 +2,11 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31dbc7613771d958a2635358af7ae5a0be9b4735/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.9 theme and clean edges
+## v1.5.10 theme and clean edges
 
 In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
@@ -26,9 +26,9 @@ The browser fixture verified pixel changes while the native frame callback was u
 
 **Settings → Canvas framing** controls the visible image, not the video source. **Fill Screen** is the default with upper-weighted framing and no extra zoom. It keeps more of the upper part of a portrait clip; it does not detect faces. Existing custom framing is preserved. **Trim Frame** crops farther inward without stretching. Use **Extra zoom**, **Horizontal framing** and **Vertical framing** if a particular video's border is baked in. **Fill Screen** uses a simpler edge-to-edge crop and **Fit Whole** shows the original full frame, including any margins. Existing lyrics and neon are unchanged; no side blur is added.
 
-**M8TEC album art fallback** is optional and off by default. When enabled, SpicyGlow checks [M8TEC’s public API](https://artwork.m8tec.top/) only when Spotify Canvas is unavailable. It sends the artist and album names, not Spotify credentials or history. It accepts only an exact artist/title match and compatible square, clear public video; a fuzzy anniversary/remaster title is rejected. Video streams directly from the public media origin and is not saved. If neither source works, the original still remains. For example, M8TEC returned no animated artwork for the original *Wiped Out!*; its differently titled 10th Anniversary Edition is not substituted.
+**Apple Music motion artwork (auto)** is optional and off by default. Enable it once in **Settings**. SpicyGlow looks up the exact album in Apple's public iTunes catalog, then uses [M8TEC's public resolver](https://artwork.m8tec.top/) to locate the publicly playable Apple Music motion file. The artwork video loads directly from Apple. No NopXx process, script window, Node.js, manual download, or Spicy Lyrics backend is involved. The public lookup sees artist and album names or the matching public album link, not Spotify credentials or play history.
 
-An actual M8TEC fallback played in the browser demo using *Living Things* by Linkin Park. Spotify Desktop playback of this release has not been tested on Windows.
+An available Apple Music cover takes priority after playback is observed. Spotify Canvas can play while the lookup runs or if there is no compatible exact match; the static cover remains a final fallback. Different editions are not substituted. Not every album or Spotify Desktop codec build will support motion. A live Chrome fixture verified 768p Apple Music motion playing for Post Malone's *beerbongs & bentleys*. The Windows Spotify client has not been tested for this release.
 
 ### Save a cover video on this PC (no helper)
 
@@ -38,38 +38,7 @@ Keep **Cover artwork → Spotify Canvas when available** selected in SpicyGlow t
 
 In the browser test a real MP4 played after the page was reopened. Windows Spotify playback was not verified.
 
-### Optional NopXx animated artwork support
-
-[**NopXx**](https://github.com/NopXx/apple-music-artwork-search) is off by default. When enabled, it is tried after Spotify Canvas and before M8TEC (if enabled), with still artwork as the last fallback. It cannot supply an animation that Apple does not have for that exact album. The exact Post Malone album *beerbongs & bentleys* returned a 768p H.264 animation during testing; app playback on Windows Spotify has not been verified.
-
-NopXx's hosted lookup does not allow cross-origin browser reads. The optional helper uses Windows PowerShell 5.1 or later, no Node.js or admin access. It listens on **127.0.0.1:47631** only, accepts artwork lookup from Spotify player origins, and forwards only artist and album names as a search to NopXx, never Spotify tokens or cookies. It returns compatible public Apple video URLs, does not proxy videos, and stores only a limited in-memory cache. It never starts on boot.
-
-1. Update SpicyGlow using the Windows install below.
-2. In a separate normal PowerShell window run the following checked download and start command. Leave the window open while using NopXx. **Ctrl+C** stops it. If Windows policy blocks the script, do not bypass it; Canvas and M8TEC still work normally.
-3. In SpicyGlow **Settings → NopXx album art fallback**, turn it on. If Spotify requests permission to access this local helper, allow it only for Spotify if you want the feature. If the helper is closed, the extension still shows any other available source.
-
-```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $dir = Join-Path $env:LOCALAPPDATA 'SpicyGlow'
-    $null = New-Item -ItemType Directory -Path $dir -Force
-    $target = Join-Path $dir 'nopxx-helper.ps1'
-    $temp = [System.IO.Path]::GetTempFileName()
-    try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3e0b8de246a3bf7c052da3968fee4b78e0eee9e6/nopxx-helper.ps1'
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash -ne 'b5942797fef5c1457733f92c596857293a77621838c4a997576195fa6a4f7dcc') {
-            throw 'NopXx helper checksum mismatch. Nothing was run.'
-        }
-        Copy-Item -LiteralPath $temp -Destination $target -Force
-    } finally {
-        Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue
-    }
-    & $target
-}
-```
-
-To start the already verified helper again next session: `& "$env:LOCALAPPDATA\SpicyGlow\nopxx-helper.ps1"`.
+The older NopXx helper is no longer used by this release. Close its window if one is still running.
 
 ## Install from Spicetify Marketplace
 
@@ -77,7 +46,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.9 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.10 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -92,11 +61,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31dbc7613771d958a2635358af7ae5a0be9b4735/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '8097200754548f3987f195400c4f9158165570f10733fc9156761b65d87a2ebd') {
-            throw 'The download did not match v1.5.9. Nothing installed.'
+        if ($hash -ne '38b5fb3ee4c12d3fe22643d9ed58606f9106bf3fd23ddf04f0b3996de5c57ec7') {
+            throw 'The download did not match v1.5.10. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -114,7 +83,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/31dbc7613771d958a2635358af7ae5a0be9b4735/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
