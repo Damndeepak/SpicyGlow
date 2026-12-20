@@ -1,58 +1,72 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {looksLikeSpotifyCanvas,findNativeCanvas,mountNativeCanvas}=require("../spicy-glow.js");
+const {findNativeCanvas,directCanvasURL,mountNativeCanvas}=require("../spicy-glow.js");
 const a="spotify:track:AAAAAAAAAAAAAAAAAAAAAA",b="spotify:track:BBBBBBBBBBBBBBBBBBBBBB";
+const cdn="https://canvaz.scdn.co/upload/artist/demo/video/aaaa.cnvs.mp4";
 const blob="blob:https://open.spotify.com/decoded-clip";
-function setup(){
-  const draws=[], callbacks=new Map();
-  let i=0,track=a,flag=true,marker=null;
-  const native={isConnected:true,readyState:4,videoWidth:450,videoHeight:800,duration:6.5,loop:false,mediaKeys:null,currentTime:0,currentSrc:blob,
-    closest(s){return s==="[data-track-uri]"?(marker?{getAttribute:()=>marker}:null):s.includes("canvas-renderer")&&flag?{}:null;},
-    requestVideoFrameCallback(cb){callbacks.set(++i,cb);return i;},
-    cancelVideoFrameCallback(id){callbacks.delete(id);}
+function fixture(){
+  const draws=[],events=new Map();let id=0,track=a,marker=null,isPanel=true,explicit=true,loads=0,plays=0;
+  const native={isConnected:true,readyState:4,videoWidth:450,videoHeight:800,duration:6,loop:false,autoplay:true,muted:true,controls:false,mediaKeys:null,currentTime:0,currentSrc:blob,
+    closest(s){ if(s.startsWith("[data-track-uri]"))return marker?{getAttribute:()=>marker}:null;
+      if(s.includes("music-video"))return null;
+      if(s.includes("canvas-renderer"))return explicit?{}:null;
+      return isPanel?{}:null;
+    },
+    requestVideoFrameCallback(){throw Error("Native compositor callbacks are not required");}
   };
-  const doc={hidden:false,querySelectorAll:()=>doc.children,children:[native]};
+  const doc={hidden:false,children:[native],querySelectorAll:()=>doc.children,querySelector:()=>isPanel?{}:null,
+    defaultView:{requestAnimationFrame(f){events.set(++id,f);return id;},cancelAnimationFrame(i){events.delete(i);}}};
   const notes=[];
-  const ctx={drawImage(...x){draws.push(x)}};
-  const mirror={width:1,height:1,hidden:true,getContext:()=>ctx};
-  const run=mountNativeCanvas(mirror,s=>notes.push(s),doc,()=>track);
-  function frame(now,pos){const [id,f]=[...callbacks.entries()][0];callbacks.delete(id);f(now,{mediaTime:pos});}
-  return {native,doc,notes,run,mirror,draws,callbacks,ctx,frame,setTrack(s){track=s;},marker(s){marker=s;},explicit(x){flag=x;}};
+  const direct={hidden:true,currentTime:0,readyState:2,mediaKeys:null,src:"",paused:true,
+    play(){plays++;this.paused=false;return Promise.resolve();},pause(){this.paused=true;},
+    removeAttribute(){this.src="";},load(){loads++;}
+  };
+  const mirror={width:1,height:1,hidden:true,getContext:()=>({drawImage(...args){draws.push(args)}})};
+  const run=mountNativeCanvas(mirror,s=>notes.push(s),doc,()=>track,direct);
+  const raf=(now)=>{const p=[...events][0];if(!p)throw Error("no paint");events.delete(p[0]);p[1](now);};
+  function prime(){run.step(a,true,true,0);run.step(a,true,true,250);}
+  return {native,mirror,direct,events,raf,prime,notes,run,draws,doc,
+    set track(x){track=x;},set marker(x){marker=x;},set panel(x){isPanel=x;},set explicit(x){explicit=x;},
+    get plays(){return plays;},get loads(){return loads;}};
 }
-test("accepts a short native Canvas video whose source is not a public MP4 and loop is off",()=>{
-  const s=setup();
-  assert.equal(findNativeCanvas(s.doc,a).surface,s.native);
-  assert.equal(s.native.loop,false);
-  s.explicit(false);assert.equal(findNativeCanvas(s.doc,a),null);
-  s.native.currentSrc="https://canvaz.scdn.co/upload/artist/demo/video/aaaa.cnvs.mp4?x=y";
-  assert.equal(findNativeCanvas(s.doc,a).surface,s.native);
-  assert.equal(looksLikeSpotifyCanvas("https://canvaz.scdn.co.evil.example/video/aaaa.cnvs.mp4"),false);
-  s.native.mediaKeys={};assert.equal(findNativeCanvas(s.doc,a),null);
-  s.native.mediaKeys=null;s.marker(b);assert.equal(findNativeCanvas(s.doc,a),null);
-  assert.equal(findNativeCanvas(s.doc,"spotify:episode:AAAAAAAAAAAAAAAAAAAAAA"),null);
+test("short silent Canvas in a real Now Playing panel works without a Canvas-specific class",()=>{
+  const f=fixture();
+  f.explicit=false; f.native.readyState=1;
+  assert.equal(findNativeCanvas(f.doc,a).surface,f.native);
+  f.native.duration=250;assert.equal(findNativeCanvas(f.doc,a),null);
+  f.native.duration=6;f.native.muted=false;f.native.volume=1;assert.equal(findNativeCanvas(f.doc,a),null);
+  f.native.muted=true;f.panel=false;assert.equal(findNativeCanvas(f.doc,a),null);
+  f.explicit=true;f.native.mediaKeys={};assert.equal(findNativeCanvas(f.doc,a),null);
 });
-test("renders already-decoded frames only, caps drawing, cancels on pause and hides on opt-out",()=>{
-  const s=setup();
-  s.run.step(a,true,true,0);assert.equal(s.mirror.hidden,true);
-  s.run.step(a,true,true,250);
-  assert.deepEqual(s.draws[0],[s.native,0,0,405,720]);assert.equal(s.mirror.hidden,false);assert.equal(s.notes.at(-1),"ready");
-  assert.equal(s.callbacks.size,1);
-  s.frame(255,.05);assert.equal(s.draws.length,1);
-  s.frame(300,.1);assert.equal(s.draws.length,2);
-  s.run.step(a,false,true,350);assert.equal(s.callbacks.size,0);
-  s.run.step(a,false,false,400);assert.equal(s.mirror.hidden,true);assert.equal(s.mirror.width,1);
+test("an advancing native clock moves the mirror without video-frame callbacks",()=>{
+  const f=fixture();f.prime();
+  assert.equal(f.mirror.hidden,true);assert.equal(f.draws.length,0);assert.equal(f.notes.at(-1),"loading");
+  f.native.currentTime=.03;f.raf(283);assert.equal(f.draws.length,1);assert.equal(f.notes.at(-1),"ready");
+  f.native.currentTime=.09;f.raf(350);assert.equal(f.draws.length,2);
+  assert.deepEqual(f.draws[1],[f.native,0,0,405,720]);
+  f.run.step(a,false,true,420);assert.equal(f.events.size,0);
 });
-test("rejects stale frames across tracks, but explicitly bound reused clips work",()=>{
-  const s=setup();s.run.step(a,true,true,0);s.run.step(a,true,true,250);
-  s.setTrack(b);s.frame(310,.5);assert.equal(s.draws.length,1);
-  s.run.step(b,true,true,320);assert.equal(s.mirror.hidden,true);
-  s.run.step(b,true,true,680);assert.equal(s.mirror.hidden,true);
-  s.marker(b);s.run.step(b,true,true,750);s.run.step(b,true,true,1050);
-  assert.equal(s.mirror.hidden,false);s.run.close();assert.equal(s.callbacks.size,0);
+test("a genuinely frozen native animation reuses only an already exposed tokenless Spotify Canvas URL",()=>{
+  const f=fixture();f.native.currentSrc=cdn;f.prime();
+  f.raf(1210);assert.equal(f.direct.src,cdn);assert.equal(f.plays,1);assert.equal(f.notes.at(-1),"recovering");
+  f.raf(1250);assert.equal(f.direct.hidden,true);
+  f.direct.currentTime=.09;f.raf(1310);assert.equal(f.direct.hidden,false);assert.equal(f.notes.at(-1),"ready");
+  f.run.step(a,false,true,1360);assert.equal(f.direct.paused,true);
+  f.run.step(a,false,false,1390);assert.equal(f.direct.src,"");assert.equal(f.direct.hidden,true);assert.equal(f.loads,1);
 });
-test("stops safely when the browser will not display a protected or unavailable frame",()=>{
-  const s=setup();s.ctx.drawImage=()=>{throw Error("not permitted");};
-  s.run.step(a,true,true,0);s.run.step(a,true,true,250);
-  assert.equal(s.mirror.hidden,true);assert.equal(s.callbacks.size,0);
-  assert.equal(s.notes.at(-1),"unavailable");
+test("a frozen blob, signed URL, and protected clip never cause an independent play request",()=>{
+  for(const value of [blob,cdn+"?signed=example",cdn+"#offset","http://canvaz.scdn.co/upload/artist/demo/video/aaaa.cnvs.mp4"]){
+    const f=fixture();f.native.currentSrc=value;f.prime();f.raf(1250);assert.equal(f.plays,0);assert.equal(f.notes.at(-1),"stalled");
+    assert.equal(directCanvasURL({surface:f.native,media:value}),"");
+  }
+  const f=fixture(); f.native.currentSrc=cdn; f.native.mediaKeys={};
+  assert.equal(directCanvasURL({surface:f.native,media:cdn}),"");
+});
+test("stale video cannot be shown on a different song unless verified for that song",()=>{
+  const f=fixture();f.prime();f.native.currentTime=.3;f.raf(300);assert.equal(f.mirror.hidden,false);
+  f.track=b;f.native.currentTime=.5;f.raf(370);assert.equal(f.mirror.hidden,true);
+  f.run.step(b,true,true,380);f.run.step(b,true,true,650);assert.equal(f.mirror.hidden,true);
+  // Retrying from a newly verified DOM binding permits intentional Canvas reuse.
+  f.marker=b;f.run.step(b,true,true,700);f.run.step(b,true,true,950);
+  f.native.currentTime=.62;f.raf(990);assert.equal(f.mirror.hidden,false);f.run.close();assert.equal(f.events.size,0);
 });
