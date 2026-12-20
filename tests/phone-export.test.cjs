@@ -1,20 +1,36 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {phoneClipSettings,phoneClipArgs} = require("../spicy-glow.js");
+const {phoneClipSettings,phoneClipArgs,phoneFramePacing,phoneEncoderPacing} = require("../spicy-glow.js");
 
-test("phone MP4 caps 4K size at 1080p and 30 FPS without changing orientation", () => {
-  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:30});
-  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:30});
-  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:30});
+test("phone MP4 caps 4K size at 1080p and defaults to 60 FPS without changing orientation", () => {
+  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:60});
+  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:60});
+  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:60});
 });
 test("phone encoder uses H.264, 4:2:0, silent AAC and a progressive MP4 container", () => {
-  const args=phoneClipArgs("capture","4.250");
+  const args=phoneClipArgs("capture","4.250",60);
   const value=k=>args[args.indexOf(k)+1];
   assert.equal(value("-c:v"),"libx264");
-  assert.equal(value("-vf"),"fps=30,format=yuv420p");
+  assert.equal(value("-vf"),"fps=60,format=yuv420p");
   assert.equal(value("-c:a"),"aac");
   assert.ok(args.includes("anullsrc=r=48000:cl=stereo"));
   assert.equal(value("-movflags"),"+faststart");
   assert.equal(value("-t"),"4.250");
   assert.equal(args.at(-1),"clip.mp4");
+});
+
+test("60 fps uses H.264 level 4.2; 30 fps remains available in level 4.1", () => {
+  const fast=phoneClipArgs("capture","3",60), compat=phoneClipArgs("capture","3",30);
+  assert.equal(fast[fast.indexOf("-level:v")+1],"4.2");
+  assert.equal(compat[compat.indexOf("-level:v")+1],"4.1");
+  assert.equal(compat[compat.indexOf("-vf")+1],"fps=30,format=yuv420p");
+  assert.deepEqual(phoneClipSettings("1080-vertical",30),{quality:"1080-vertical",fps:30});
+});
+test("does not treat a 30 FPS stream, a long freeze or padded encode as smooth 60", () => {
+  assert.equal(phoneFramePacing(177,3000,34),true);
+  assert.equal(phoneFramePacing(90,3000,34),false);
+  assert.equal(phoneFramePacing(172,3000,120),false);
+  assert.equal(phoneEncoderPacing({out:180,duplicate:2}),true);
+  assert.equal(phoneEncoderPacing({out:180,duplicate:90}),false);
+  assert.equal(phoneEncoderPacing(null),false);
 });
