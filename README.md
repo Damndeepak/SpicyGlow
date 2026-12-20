@@ -2,11 +2,11 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8342180942b59197592b5cd84c1685e33fb12f85/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.12 theme and clean edges
+## v1.5.13 theme and clean edges
 
 In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
@@ -36,12 +36,12 @@ Choose **Settings → Canvas framing → Full Video + Colour Fill** to show the 
 
 ### Clip Export (experimental)
 
-1. Play the song and press **F** for fullscreen SpicyGlow.
-2. Open **Settings → Clip Export**. Set start/end timestamps (for example `0:28` to `0:40`, or use **Use now**), size, frame rate, and format.
-3. Choose **Capture Clip** and select **only the Spotify window or the app's own tab**. After the range records, choose **Download file**. Esc cancels; no audio is captured or files uploaded.
-4. Transfer the file to your phone. Auto prefers WebM for broader recording support; use **MP4** if your local encoder can record it.
+1. In **SpicyGlow → Settings → Clip Export**, choose **Connect Spotify window**, then share only the Spotify window or app tab. The browser or player prompts for each new sharing session, but not for each clip while that stream remains connected.
+2. After the initial picker closes, press **F** and reopen **Settings → Clip Export**. Select start/end, size, frame rate and format. **Capture Clip** uses the existing connection, so it does not reopen the share picker.
+3. The finished video triggers an automatic download to the app's normal download destination, usually Downloads. **Choose save folder** uses the native folder picker where supported and writes directly to the selected directory while permission is active. If the client does not support this permission or access is lost, SpicyGlow uses the normal Downloads route. **Download again** remains available if automatic downloads are blocked.
+4. **Disconnect**, the system's **Stop sharing**, or closing SpicyGlow ends the connection. Permission is not persisted overnight or after restarting Spotify. No audio is recorded and nothing is uploaded.
 
-Portrait mode reflows the existing SpicyGlow lyrics and artwork into a 9:16 region; laptop mode retains the wide view. 720p/1080p/4K output sizes and targets of up to 30/60 FPS are available. 4K output cannot add detail to lower-resolution capture and is limited to 20 seconds; other presets allow 45 seconds. The actual rate and format depend on the encoder and performance. The designed capture interval is validated against the song playhead, and obviously throttled captures fail rather than being offered as smooth. The feature requires an allowed Chromium screen-sharing picker (the app is verified with an in-frame marker), MediaRecorder, and a supported encoder. A simulated picker test produced a local portrait file; sustained 60 FPS and native Windows Spotify capture have **not** been verified. If the app declines window sharing, there is no automatic export in that build.
+Portrait mode reflows the existing SpicyGlow lyrics and artwork into a 9:16 region; laptop mode retains the wide view. 720p/1080p/4K output sizes and targets of up to 30/60 FPS are available. 4K output cannot add detail to lower-resolution capture and is limited to 20 seconds; other presets allow 45 seconds. The actual rate and format depend on the encoder and performance. The designed capture interval is validated against the song playhead, and obviously throttled captures fail rather than being offered as smooth. The feature requires an allowed Chromium screen-sharing picker (the app is verified with an in-frame marker), MediaRecorder, and a supported encoder. A simulated picker test reused one sharing grant across two captures and produced an automatic local portrait download; sustained 60 FPS and native Windows Spotify capture have **not** been verified. If the app declines window sharing, there is no automatic export in that build.
 
 ### Save a cover video on this PC (no helper)
 
@@ -65,7 +65,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.12 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.13 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -80,11 +80,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8342180942b59197592b5cd84c1685e33fb12f85/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '8ef007291cc86150054af6bc172d86f957e0e1572fec917ad14ca6f28725188f') {
-            throw 'The download did not match v1.5.12. Nothing installed.'
+        if ($hash -ne 'd8c3f990eb46a33b174aa6d97362954977f7633428e157c15040c5ff0c1d7067') {
+            throw 'The download did not match v1.5.13. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -102,7 +102,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8342180942b59197592b5cd84c1685e33fb12f85/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 

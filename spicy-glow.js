@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.12
+// VERSION: 1.5.13
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -856,7 +856,68 @@
     const supported=format==="mp4"?mp4:format==="webm"?webm:[...webm,...mp4];
     return supported.filter(m=>{try{return Recorder.isTypeSupported(m);}catch{return false;}});
   }
-  function makeClipRecorder({stage,host,marker,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
+  function makeClipShare(getMedia,changed=()=>{}){
+    let stream=null,pending=null,version=0;
+    const stopTracks=s=>{for(const t of s?.getTracks?.()||[])t.stop();};
+    const live=()=>stream?.getVideoTracks?.()[0]?.readyState==="live"?stream:null;
+    const disconnect=()=>{
+      version++;stopTracks(stream);stream=null;pending=null;
+      changed("off");
+    };
+    function connect(){
+      if(live())return Promise.resolve(stream);
+      if(pending)return pending;
+      const n=++version;changed("connecting");
+      try{
+        const req=getMedia({
+          video:{displaySurface:"window",frameRate:{ideal:60,max:60}},
+          audio:false,systemAudio:"exclude",selfBrowserSurface:"include",surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude"
+        });
+        pending=Promise.resolve(req).then(chosen=>{
+          if(n!==version){stopTracks(chosen);throw Error("Sharing cancelled.");}
+          const track=chosen.getVideoTracks()[0],surface=track?.getSettings?.().displaySurface;
+          if(!track||track.readyState!=="live"||!["window","browser"].includes(surface)){
+            stopTracks(chosen);
+            throw Error("Choose the Spotify window or tab, not the entire screen.");
+          }
+          // Audio is never requested and cannot be written to clips.
+          for(const a of chosen.getAudioTracks?.()||[])a.stop();
+          stream=chosen;
+          track.addEventListener("ended",()=>{if(stream===chosen)disconnect();},{once:true});
+          changed("connected");return chosen;
+        }).catch(error=>{if(n===version)changed("off");throw error;})
+          .finally(()=>{if(n===version)pending=null;});
+        return pending;
+      }catch(error){if(n===version)changed("off");return Promise.reject(error);}
+    }
+    return {connect,disconnect,live};
+  }
+
+  function clipFolderPreference(){
+    let db=null;
+    function open(){
+      if(!db)db=new Promise((resolve,reject)=>{
+        const r=indexedDB.open("SpicyGlow-clip-preferences",1);
+        r.onupgradeneeded=()=>r.result.createObjectStore("folders");
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+        r.onblocked=()=>reject(Error("Folder settings are unavailable"));
+      }).catch(error=>{db=null;throw error;});
+      return db;
+    }
+    async function change(mode,write){
+      const d=await open();
+      return new Promise((resolve,reject)=>{
+        const tx=d.transaction("folders",mode),store=tx.objectStore("folders"),r=write(store);
+        tx.oncomplete=()=>resolve(r.result);tx.onerror=tx.onabort=()=>reject(tx.error);
+      });
+    }
+    return {
+      get:()=>change("readonly",s=>s.get("destination")),
+      set:handle=>change("readwrite",s=>handle?s.put(handle,"destination"):s.delete("destination"))
+    };
+  }
+
+  function makeClipRecorder({stage,host,marker,share,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
     let controller=null,busy=false;
     const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -871,10 +932,12 @@
     }
     async function save({start,end,quality,fps,format}){
       if(busy)return;
-      if(!navigator.mediaDevices?.getDisplayMedia||typeof MediaRecorder!=="function"||typeof HTMLCanvasElement.prototype.captureStream!=="function"){
-        status("This Spotify build cannot share its window with Clip Export. No file was saved.");return;
+      const input=share.live();
+      if(!input){status("Connect Spotify window first. Sharing permission is reused for this session.");return;}
+      if(typeof MediaRecorder!=="function"||typeof HTMLCanvasElement.prototype.captureStream!=="function"){
+        status("This Spotify build cannot record Clip Export. No file was saved.");return;
       }
-      if(document.fullscreenElement!==host){status("Press F for fullscreen lyrics, reopen Settings, then try again.");return;}
+      if(document.fullscreenElement!==host){status("Sharing is ready. Press F for fullscreen, reopen Settings, then Capture Clip.");return;}
       const mimes=clipMimeOptions(format,MediaRecorder);
       if(!mimes.length){status("That recording format is not supported here. Try Auto or WebM.");return;}
       const trackID=windowID();
@@ -882,7 +945,7 @@
       busy=true;
       const  cancel=new AbortController(),signal=cancel.signal;
       controller=cancel;
-      let input,output,video,canvas,rec,raf=0,started=false;
+      let output,video,canvas,rec,raf=0,started=false,sourceLost=null;
       let wasPlaying=false,initialPosition=0,preview=false;
       const original=()=>currentTrack()===trackID;
       const check=()=>{
@@ -892,15 +955,11 @@
         if(input?.getVideoTracks?.()[0]?.readyState==="ended")throw Error("Window sharing stopped. No clip was saved.");
       };
       try{
-        status("Choose only the Spotify window or its tab in the share picker.");
-        input=await navigator.mediaDevices.getDisplayMedia({
-          video:{displaySurface:"window",frameRate:{ideal:fps,max:fps}},
-          audio:false,systemAudio:"exclude",selfBrowserSurface:"include",surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude"
-        });
+        status("Preparing capture from the connected Spotify window…");
         check();
-        const first=input.getVideoTracks()[0], surface=first?.getSettings?.().displaySurface;
-        if(!first||!["window","browser"].includes(surface))throw Error("Only a window or tab can be saved. Do not share the entire screen.");
-        first.addEventListener("ended",()=>cancel.abort(),{once:true});
+        const first=input.getVideoTracks()[0];
+        sourceLost=()=>cancel.abort();
+        first.addEventListener("ended",sourceLost,{once:true});
         video=document.createElement("video");
         video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([first]);
         await video.play();
@@ -1002,15 +1061,15 @@
         if(!file.size)throw Error(format==="mp4"?"This player did not produce MP4 data. Use Auto or WebM.":"No video data was recorded. Try 30 FPS or 1080p.");
         const deliveredFps=presented/Math.max(.001,(performance.now()-startWall)/1000);
         if(deliveredFps<12)throw Error("Capture frame rate was too low. Try a smaller size or a lower frame rate.");
-        onDone(file,start,end,quality,fps);
-        status("Clip ready. Select Download file.");
+        await onDone(file,start,end,quality,fps);
       }catch(err){
         status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
       }finally{
         if(raf)cancelAnimationFrame(raf);
 
         if(rec&&rec.state!=="inactive")try{rec.stop();}catch{}
-        for(const track of [...(input?.getTracks?.()||[]),...(output?.getTracks?.()||[])])track.stop();
+        if(sourceLost)input.getVideoTracks()[0]?.removeEventListener("ended",sourceLost);
+        for(const track of output?.getTracks?.()||[])track.stop();
         if(video){video.pause();video.srcObject=null;}
         if(canvas){canvas.width=1;canvas.height=1;}
         marker.hidden=true;busy=false;controller=null;
@@ -1560,7 +1619,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, makeClipShare, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1911,8 +1970,12 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
             <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">Up to 60 FPS</option><option value="30">Up to 30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="auto">Auto (recommended)</option><option value="mp4">MP4 (if supported)</option><option value="webm">WebM</option></select></label>
-            <small>Press F for fullscreen before exporting. Select only the Spotify window or your own tab. Visual-only; no Spotify audio. Esc cancels a recording.</small>
-            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download file</a></footer>
+            <small>Connect the Spotify window or your own tab once. Then press F for fullscreen and capture as many ranges as needed. Visual-only; no Spotify audio.</small>
+            <footer><button type="button" class="clip-connect">Connect Spotify window</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
+            <small class="clip-sharing" role="status">Window not connected.</small>
+            <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
+            <small class="clip-folder-name">Save to: default Downloads</small>
+            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download again</a></footer>
             <small class="clip-status" role="status"></small>
           </fieldset>
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
@@ -2014,15 +2077,45 @@ input[type=range] { cursor:pointer; min-width:0 }
     const total = () => Number(get("getDuration")) || Number(P.data?.item?.metadata?.duration) || 0;
     const format = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
     const playing = () => !!get("isPlaying", false);
-    let clipURL="";
+    let clipURL="",saveFolder=null,folderGeneration=0;
     const clipStatus=$(".clip-status"),clipDownload=$(".clip-download");
+    const folderSettings=clipFolderPreference();
+    const updateFolder=()=>{
+      $(".clip-folder-name").textContent=saveFolder?"Save to: "+saveFolder.name:"Save to: default Downloads";
+      $(".clip-default-folder").hidden=!saveFolder;
+    };
+    folderSettings.get().then(handle=>{if(!folderGeneration&&handle){saveFolder=handle;updateFolder();}}).catch(()=>{});
+    const clipShare=makeClipShare(options=>navigator.mediaDevices.getDisplayMedia(options),state=>{
+      $(".clip-connect").disabled=state!=="off";
+      $(".clip-disconnect").hidden=state==="off";
+      $(".clip-sharing").textContent=({off:"Window not connected.",connecting:"Choose the Spotify window in the share picker.",connected:"Spotify window connected. Disconnect to stop sharing."})[state];
+    });
+    listen($(".clip-connect"),"click",()=>{
+      if(typeof navigator.mediaDevices?.getDisplayMedia!=="function"){clipStatus.textContent="This Spotify build does not offer window sharing.";return;}
+      clipShare.connect().then(()=>{
+        clipStatus.textContent=document.fullscreenElement===host?"Connected. Set your range and select Capture Clip.":"Connected. Press F for fullscreen and return to Clip Export.";
+      }).catch(error=>{clipStatus.textContent=error?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable.":error.message;});
+    });
+    listen($(".clip-disconnect"),"click",()=>{clipRecorder.abort();clipShare.disconnect();clipStatus.textContent="Window sharing stopped.";});
+    listen($(".clip-folder"),"click",async()=>{
+      if(typeof window.showDirectoryPicker!=="function"){
+        clipStatus.textContent="This Spotify build cannot select a folder here. Downloads use the app’s download settings.";return;
+      }
+      try{
+        const dir=await window.showDirectoryPicker({id:"spicyglow-clips",mode:"readwrite",startIn:"downloads"});
+        folderGeneration++;saveFolder=dir;updateFolder();
+        await folderSettings.set(dir).catch(()=>{});
+        clipStatus.textContent="Save folder selected.";
+      }catch(error){if(error?.name!=="AbortError")clipStatus.textContent="Could not open the folder picker. Continue with default Downloads.";}
+    });
+    listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;updateFolder();folderSettings.set(null).catch(()=>{});});
     const currentID=()=>P.data?.item?.uri||"";
     function clearClip(){
       if(clipURL)URL.revokeObjectURL(clipURL);
       clipURL="";clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
     }
     const clipRecorder=makeClipRecorder({
-      stage,host,marker:$(".clip-marker"),windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
+      stage,host,marker:$(".clip-marker"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
       toggle:()=>P.togglePlay(),status:text=>{clipStatus.textContent=text;},
       enter:portrait=>{
         settings(false);stopIntro();view("live");
@@ -2032,12 +2125,25 @@ input[type=range] { cursor:pointer; min-width:0 }
         delete host.dataset.clip;stage.classList.remove("clip-exporting","clip-mobile");
         if(active){resize();settings(true);}
       },
-      onDone:(blob,start,end,quality,fps)=>{
+      onDone:async(blob,start,end,quality)=>{
         clearClip();clipURL=URL.createObjectURL(blob);
-        const name=String(P.data?.item?.metadata?.title||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
+        const title=String(P.data?.item?.metadata?.title||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
         const ext=blob.type.includes("mp4")?"mp4":"webm";
-        clipDownload.download=`${name}-${quality}-${Math.floor(start/1000)}-${Math.round(end/1000)}.${ext}`;
-        clipDownload.href=clipURL;clipDownload.setAttribute("aria-disabled","false");
+        const stamp=new Date().toISOString().replace(/[^0-9]/g,"");
+        const name=`${title}-${quality}-${Math.floor(start/1000)}-${Math.round(end/1000)}-${stamp}.${ext}`;
+        clipDownload.download=name;clipDownload.href=clipURL;clipDownload.setAttribute("aria-disabled","false");
+        const chosen=saveFolder;
+        if(chosen){
+          try{
+            if(await chosen.queryPermission({mode:"readwrite"})!=="granted")throw Error("Folder permission is not active.");
+            const file=await chosen.getFileHandle(name,{create:true}), writer=await file.createWritable();
+            try{await writer.write(blob);await writer.close();}catch(error){await writer.abort().catch(()=>{});throw error;}
+            clipStatus.textContent="Saved automatically to "+chosen.name+".";
+            return;
+          }catch{}
+        }
+        clipDownload.click();
+        clipStatus.textContent=chosen?"Folder access unavailable. Download requested instead.":"Download requested automatically. If it was blocked, select Download again.";
       }
     });
     function clipMark(input){const t=msNow();$(input).value=format(t)+"."+String(Math.round(t)%1000).padStart(3,"0");}
@@ -2624,7 +2730,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     P.addEventListener?.("onplaypause",update);
     function close() {
       if (!active) return;
-      clipRecorder.abort();clearClip();
+      clipRecorder.abort();clipShare.disconnect();clearClip();
       active = false; serial++;
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
