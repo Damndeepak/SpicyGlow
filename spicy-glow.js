@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.19
+// VERSION: 1.5.20
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -2140,16 +2140,15 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
             <small class="clip-phone-note">Phone MP4 defaults to 1080p / 60 FPS. If capture cannot keep up, try 720p / 60 FPS or select 30 FPS in Export options.</small>
-            <small>Connect the Spotify window or your own tab once. Then press F for fullscreen and capture as many ranges as needed. Visual-only; no Spotify audio.</small>
-            <footer><button type="button" class="clip-connect">Connect Spotify window</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
+            <small>Allow Spotify window capture once per sharing session. Press F for fullscreen, then capture your range. No Spotify audio is recorded.</small>
+            <footer><button type="button" class="clip-connect">Allow window capture</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
             <small class="clip-sharing" role="status">Window not connected.</small>
-            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download clip</a> <button class="clip-save-as" type="button" hidden>Save clip as…</button></footer>
+            <footer><button type="button" class="clip-go">Capture Clip</button> <button class="clip-save" type="button" hidden>Save clip</button><a class="clip-download" aria-hidden="true" tabindex="-1" hidden></a></footer>
             <small class="clip-folder-name">Save to: default Downloads</small>
-            <button type="button" class="clip-allow-downloads" hidden>Choose Downloads for direct save</button>
             <details class="settings-sub"><summary>Export options</summary>
               <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
-              <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
+              <footer><button type="button" class="clip-folder">Set save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
             </details>
             <small class="clip-status" role="status"></small>
             <small class="clip-quality-note" hidden></small>
@@ -2268,7 +2267,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     let clipURL="",clipBlob=null,saveFolder=null,folderGeneration=0,clipToastTimer,folderWriteQueue=Promise.resolve();
     const clipStatus=$(".clip-status"),clipDownload=$(".clip-download"),
       clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note"),
-      clipSaveAs=$(".clip-save-as"),clipAllowDownloads=$(".clip-allow-downloads");
+      clipSave=$(".clip-save");
+    let filePickerFailed=false;
     const clipToast=$(".clip-saved-toast");
     const folderSettings=clipFolderPreference();
     const confirmedSave=(name,folder="")=>{
@@ -2294,7 +2294,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     const updateFolder=()=>{
       $(".clip-folder-name").textContent=saveFolder?"Save to: "+saveFolder.name:"Save to: default Downloads";
       $(".clip-default-folder").hidden=!saveFolder;
-      clipAllowDownloads.hidden=!!saveFolder||typeof window.showDirectoryPicker!=="function";
+      $(".clip-folder").hidden=typeof window.showDirectoryPicker!=="function";
     };
     updateFolder();
     folderSettings.get().then(handle=>{if(!folderGeneration&&handle){saveFolder=handle;updateFolder();}}).catch(()=>{});
@@ -2321,18 +2321,17 @@ input[type=range] { cursor:pointer; min-width:0 }
         const blob=clipBlob,name=clipDownload.download;
         if(!blob){clipStatus.textContent="Future clips will save directly to "+dir.name+" while access is granted.";return;}
         try{await saveClipToFolder(dir,name,blob,false);}
-        catch(error){clipStatus.textContent="Could not save to "+dir.name+" ("+(error?.name||"write error")+"). "+(clipSaveAs.hidden?"Use Download clip.":"Use Save clip as… or Download clip.");}
+        catch(error){clipStatus.textContent="Could not save to "+dir.name+" ("+(error?.name||"write error")+"). "+"Click Save clip to retry.";}
       }catch(error){if(error?.name!=="AbortError")clipStatus.textContent="Could not open the folder picker. Normal downloads are still available.";}
     };
     listen($(".clip-folder"),"click",chooseClipFolder);
-    listen(clipAllowDownloads,"click",chooseClipFolder);
     listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;updateFolder();folderSettings.set(null).catch(()=>{});});
     const currentID=()=>P.data?.item?.uri||"";
     function clearClip(){
       clipPreview.pause();clipPreview.removeAttribute("src");clipPreview.hidden=true;
       clipQuality.textContent="";clipQuality.hidden=true;
       if(clipURL)URL.revokeObjectURL(clipURL);
-      clipURL="";clipBlob=null;clipSaveAs.hidden=true;clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
+      clipURL="";clipBlob=null;clipSave.hidden=true;clipDownload.removeAttribute("href");
     }
     const clipRecorder=makeClipRecorder({
       stage,host,marker:$(".clip-marker"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
@@ -2347,14 +2346,14 @@ input[type=range] { cursor:pointer; min-width:0 }
       },
       onDone:async(blob,start,end,quality,fps,detail,trackTitle)=>{
         clearClip();clipBlob=blob;clipURL=URL.createObjectURL(blob);
-        clipSaveAs.hidden=typeof window.showSaveFilePicker!=="function";
+        clipSave.hidden=false;
         clipPreview.src=clipURL;clipPreview.hidden=false;
         clipQuality.textContent="Export preview. "+detail;clipQuality.hidden=false;
         const title=String(trackTitle||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
         const ext=blob.type.includes("mp4")?"mp4":"webm";
         const stamp=new Date().toISOString().replace(/[^0-9]/g,"");
         const name=`${title}-${quality}-${Math.floor(start/1000)}-${Math.round(end/1000)}-${stamp}.${ext}`;
-        clipDownload.download=name;clipDownload.href=clipURL;clipDownload.setAttribute("aria-disabled","false");
+        clipDownload.download=name;clipDownload.href=clipURL;
         const chosen=saveFolder;
         if(chosen){
           try{
@@ -2362,13 +2361,17 @@ input[type=range] { cursor:pointer; min-width:0 }
             return;
           }catch{}
         }
-        try{clipDownload.click();}catch{}
-        clipStatus.textContent=(chosen?"Folder access unavailable. ":"")+"Download requested. If the file is missing from Downloads, click Download clip"+(clipSaveAs.hidden?".":" or use Save clip as…");
+        requestClipDownload(chosen?"Folder access unavailable. ":"");
       }
     });
-    listen(clipSaveAs,"click",async()=>{
+    function requestClipDownload(prefix=""){
+      try{clipDownload.click();}catch{}
+      clipStatus.textContent=prefix+"Download requested. If it doesn’t appear in Downloads, click Save clip.";
+    }
+    listen(clipSave,"click",async()=>{
       const blob=clipBlob,name=clipDownload.download;
-      if(!blob||typeof window.showSaveFilePicker!=="function")return;
+      if(!blob)return;
+      if(filePickerFailed||typeof window.showSaveFilePicker!=="function"){requestClipDownload();return;}
       try{
         const mp4=blob.type.includes("mp4");
         const file=await window.showSaveFilePicker({id:"spicyglow-export",startIn:"downloads",suggestedName:name,
@@ -2376,7 +2379,10 @@ input[type=range] { cursor:pointer; min-width:0 }
         await writeClipFile(file,blob);
         confirmedSave(file.name);
       }catch(error){
-        if(error?.name!=="AbortError")clipStatus.textContent="Could not write the file. Try Download clip instead.";
+        if(error?.name!=="AbortError"){
+          filePickerFailed=true;
+          clipStatus.textContent="Could not save through the file picker. Click Save clip again to download instead.";
+        }
       }
     });
     const updateClipFormat=()=>{
