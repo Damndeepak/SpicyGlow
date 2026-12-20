@@ -129,10 +129,10 @@ test("cover drift follows playback time, with a steady reduced-motion pose", () 
 test("quick bubble entrance has bounded squash, overshoot and final rest", () => {
   const { entrance,bubbleLead } = require("../spicy-glow.js");
   const out=entrance("out",1000), map=entrance("map",1000), incoming=entrance("in",1000);
-  assert.equal(out.duration,335);
-  assert.equal(map.duration,410);
+  assert.equal(out.duration,500);
+  assert.equal(map.duration,600);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.026,1\.043\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.11,1\.045\)/);
   assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
   assert.ok(entrance("out",120).duration<120);
   assert.equal(bubbleLead(100),10);
