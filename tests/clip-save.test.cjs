@@ -48,14 +48,14 @@ test("default keeps a real URL and prompts for manual save if automatic download
   assert.equal(app.downloads.length,0);
   assert.equal(app.selector(".clip-download").href,app.selector(".clip-encoded-preview").src);
   assert.match(app.selector(".clip-status").textContent,/Download requested/);
-  await app.click(".clip-save-as");
+  await app.click(".clip-save");
   assert.equal(app.options.file.startIn,"downloads");
   assert.equal(app.writes[0].payload,app.blob);
   assert.match(app.selector(".clip-status").textContent,/^Saved .*\.mp4/);
 });
 test("permission-based Downloads write, then fallback on lost permission without deleting last export",async()=>{
   const app=setup();
-  await app.click(".clip-allow-downloads");
+  await app.click(".clip-folder");
   assert.equal(app.options.dir.startIn,"downloads");
   assert.equal(app.getHandle().name,"Downloads");
   await app.exportClip();
@@ -75,8 +75,8 @@ test("permission-based Downloads write, then fallback on lost permission without
 test("an extension host with no native pickers can still request a normal download",async()=>{
  const app=setup({withPickers:false});
  await app.exportClip();
- assert.equal(app.selector(".clip-save-as").hidden,true);
- assert.equal(app.selector(".clip-allow-downloads").hidden,true);
+ assert.equal(app.selector(".clip-save").hidden,false);
+ assert.equal(app.selector(".clip-folder").hidden,true);
  assert.equal(app.downloads.length,1);
 });
 
@@ -84,12 +84,12 @@ test("choosing Downloads after preview saves that clip and only shows success af
   const app=setup({autoBlocked:true});
   await app.exportClip();
   assert.equal(app.selector(".clip-saved-toast").textContent,"");
-  await app.click(".clip-allow-downloads");
+  await app.click(".clip-folder");
   assert.equal(app.writes[0].payload,app.blob);
   assert.match(app.selector(".clip-saved-toast").textContent,/^Saved to Downloads: .*\.mp4$/);
   const bad=setup({autoBlocked:true});
   await bad.exportClip();bad.setBadSize();
-  await bad.click(".clip-allow-downloads");
+  await bad.click(".clip-folder");
   assert.equal(bad.selector(".clip-saved-toast").textContent,"");
   assert.match(bad.selector(".clip-status").textContent,/Could not save/);
 });
