@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.14
+// VERSION: 1.5.15
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -825,8 +825,8 @@
   }
 
   const clipSizes={
-    "720-vertical":[720,1280,8_000_000],"1080-vertical":[1080,1920,14_000_000],"2160-vertical":[2160,3840,33_000_000],
-    "1080-desktop":[1920,1080,14_000_000],"2160-desktop":[3840,2160,33_000_000]
+    "720-vertical":[720,1280,12_000_000],"1080-vertical":[1080,1920,24_000_000],"2160-vertical":[2160,3840,52_000_000],
+    "1080-desktop":[1920,1080,24_000_000],"2160-desktop":[3840,2160,52_000_000]
   };
   function clipTime(text){
     const value=String(text||"").trim();
@@ -857,6 +857,22 @@
     const supported=format==="mp4"?mp4:format==="webm"?webm:[...webm,...mp4];
     return supported.filter(m=>{try{return Recorder.isTypeSupported(m);}catch{return false;}});
   }
+  function clipSourceLabel(region,w,h){
+    const rw=Math.round(region[2]),rh=Math.round(region[3]);
+    return `Source crop: ${rw} × ${rh}. File: ${w} × ${h}.`+
+      (rw<w*.98||rh<h*.98?" Upscaled to fit; cannot add detail.":"");
+  }
+  async function chooseClipCodec(mimes,w,h,fps,bitrate,cap=globalThis.navigator?.mediaCapabilities){
+    const vp9="video/webm;codecs=vp9";
+    if(!mimes.includes(vp9)||typeof cap?.encodingInfo!=="function")return mimes;
+    let timer;
+    try{
+      const config={type:"record",video:{contentType:vp9,width:w,height:h,bitrate,framerate:fps}};
+      const info=await Promise.race([cap.encodingInfo(config),new Promise(resolve=>{timer=setTimeout(resolve,300);})]);
+      if(info?.supported&&info?.smooth&&info?.powerEfficient)return [vp9,...mimes.filter(m=>m!==vp9)];
+    }catch{}finally{clearTimeout(timer);}
+    return mimes;
+  }
   function makeClipShare(getMedia,changed=()=>{}){
     let stream=null,pending=null,version=0;
     const stopTracks=s=>{for(const t of s?.getTracks?.()||[])t.stop();};
@@ -871,7 +887,9 @@
       const n=++version;changed("connecting");
       try{
         const req=getMedia({
-          video:{displaySurface:"window",frameRate:{ideal:60,max:60}},
+          video:{displaySurface:"window",frameRate:{ideal:60,max:60},
+            width:{ideal:Math.min(7680,Math.round((globalThis.screen?.width||1920)*(globalThis.devicePixelRatio||1)))},
+            height:{ideal:Math.min(4320,Math.round((globalThis.screen?.height||1080)*(globalThis.devicePixelRatio||1)))}},
           audio:false,systemAudio:"exclude",selfBrowserSurface:"include",surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude"
         });
         pending=Promise.resolve(req).then(chosen=>{
@@ -883,6 +901,7 @@
           }
           // Audio is never requested and cannot be written to clips.
           for(const a of chosen.getAudioTracks?.()||[])a.stop();
+          try{track.contentHint="detail";}catch{}
           stream=chosen;
           track.addEventListener("ended",()=>{if(stream===chosen)disconnect();},{once:true});
           changed("connected");return chosen;
@@ -1002,6 +1021,7 @@
         canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
         const ctx=canvas.getContext("2d",{alpha:false});
         if(!ctx)throw Error("The export canvas is unavailable.");
+        ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
         const scale=Math.min(w/origin[2],h/origin[3]),fw=origin[2]*scale,fh=origin[3]*scale;
         const fill=()=>{ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);ctx.drawImage(video,...origin,(w-fw)/2,(h-fh)/2,fw,fh);};
         fill();
@@ -1010,7 +1030,10 @@
         if(typeof explicit?.requestFrame!=="function"){
           explicit?.stop();output=canvas.captureStream(fps);explicit=null;
         }
-        for(const mimeType of mimes){
+        try{output.getVideoTracks()[0].contentHint="detail";}catch{}
+        const ranked=await chooseClipCodec(mimes,w,h,fps,videoBitsPerSecond);
+        check();
+        for(const mimeType of ranked){
           try{rec=new MediaRecorder(output,{mimeType,videoBitsPerSecond});break;}catch{}
         }
         if(!rec)throw Error("The encoder cannot start. Try 1080p or WebM.");
@@ -1020,7 +1043,7 @@
           rec.ondataavailable=e=>{
             if(e.data.size){
               bytes+=e.data.size;
-              if(bytes>128*1024*1024){ownProblem="Clip exceeds the local memory limit. Choose a shorter range.";cancel.abort();}
+              if(bytes>170*1024*1024){ownProblem="Clip exceeds the local memory limit. Choose a shorter range.";cancel.abort();}
               else chunks.push(e.data);
             }
           };
@@ -1062,7 +1085,7 @@
         if(!file.size)throw Error(format==="mp4"?"This player did not produce MP4 data. Use Auto or WebM.":"No video data was recorded. Try 30 FPS or 1080p.");
         const deliveredFps=presented/Math.max(.001,(performance.now()-startWall)/1000);
         if(deliveredFps<12)throw Error("Capture frame rate was too low. Try a smaller size or a lower frame rate.");
-        await onDone(file,start,end,quality,fps);
+        await onDone(file,start,end,quality,fps,clipSourceLabel(origin,w,h));
       }catch(err){
         status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
       }finally{
@@ -1620,7 +1643,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, makeClipShare, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1675,7 +1698,9 @@
 }
 button, input, select { font:inherit; color:inherit; accent-color:var(--blue) }
 :host([data-clip]) {background:#000!important}
-.stage.clip-exporting :is(.tools,.seek,.rail,.panel,.traffic,.dock) {display:none!important}
+.stage.clip-exporting :is(.tools,.seek,.rail,.panel,.traffic,.dock,.clock,.v11-bezel) {display:none!important}
+.clip-encoded-preview {display:block;width:min(100%,230px);max-height:37vh;object-fit:contain;background:#090c14;border-radius:9px;margin:7px auto 0}
+.clip-quality-note {font-variant-numeric:tabular-nums}
 .stage.clip-mobile {inset:auto;left:50%;top:50%;width:min(100vw,56.25vh);height:min(100vh,177.7778vw);transform:translate(-50%,-50%);container-type:inline-size;--v:1.12cqw;--u:1.5cqw}
 .stage.clip-mobile .conversation {width:88%;top:47%;font-size:clamp(13px,5.25cqw,54px);gap:3.4cqw}
 .stage.clip-mobile .bubble {max-width:82%}
@@ -1987,6 +2012,8 @@ input[type=range] { cursor:pointer; min-width:0 }
             <small class="clip-folder-name">Save to: default Downloads</small>
             <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download again</a></footer>
             <small class="clip-status" role="status"></small>
+            <small class="clip-quality-note" hidden></small>
+            <video class="clip-encoded-preview" aria-label="Encoded clip preview" controls playsinline preload="metadata" hidden></video>
           </fieldset>
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
@@ -2088,7 +2115,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     const format = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
     const playing = () => !!get("isPlaying", false);
     let clipURL="",saveFolder=null,folderGeneration=0;
-    const clipStatus=$(".clip-status"),clipDownload=$(".clip-download");
+    const clipStatus=$(".clip-status"),clipDownload=$(".clip-download"),
+      clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note");
     const folderSettings=clipFolderPreference();
     const updateFolder=()=>{
       $(".clip-folder-name").textContent=saveFolder?"Save to: "+saveFolder.name:"Save to: default Downloads";
@@ -2121,6 +2149,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;updateFolder();folderSettings.set(null).catch(()=>{});});
     const currentID=()=>P.data?.item?.uri||"";
     function clearClip(){
+      clipPreview.pause();clipPreview.removeAttribute("src");clipPreview.hidden=true;
+      clipQuality.textContent="";clipQuality.hidden=true;
       if(clipURL)URL.revokeObjectURL(clipURL);
       clipURL="";clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
     }
@@ -2135,8 +2165,10 @@ input[type=range] { cursor:pointer; min-width:0 }
         delete host.dataset.clip;stage.classList.remove("clip-exporting","clip-mobile");
         if(active){resize();settings(true);}
       },
-      onDone:async(blob,start,end,quality)=>{
+      onDone:async(blob,start,end,quality,fps,detail)=>{
         clearClip();clipURL=URL.createObjectURL(blob);
+        clipPreview.src=clipURL;clipPreview.hidden=false;
+        clipQuality.textContent="Saved-file preview. "+detail;clipQuality.hidden=false;
         const title=String(P.data?.item?.metadata?.title||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
         const ext=blob.type.includes("mp4")?"mp4":"webm";
         const stamp=new Date().toISOString().replace(/[^0-9]/g,"");
@@ -2546,7 +2578,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           motionTrack=track;lastClockSample=now;motionDuration=total();resetMotionClock=false;
         }
         playhead=motionClock.read(now,motionDuration);
-        bezel.step(now,playhead/1000,running,animateNow,activeLight,track,artUrl);
+        if(!stage.classList.contains("clip-exporting"))bezel.step(now,playhead/1000,running,animateNow,activeLight,track,artUrl);
         if(now-lastFrame>=(running&&animateNow?15.5:48)){
           lastFrame=now;renderLyrics(playhead);
         }
