@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -162,6 +162,11 @@
     }
     return rows;
   }
+  function legacyNeonLaps(mode,pos,duration,independentMs) {
+    if (mode === "strong") return Math.max(0, independentMs)/1000*.52;
+    if (mode === "ultra") return Math.max(0, independentMs)/1000*.92;
+    return Math.max(0,pos)*(duration > 0 ? 12/duration : .00007);
+  }
   function coverPose(pos,enabled=true) {
     if (!enabled) return [0,0,1,1.21];
     const t=Math.max(0,pos)/1000;
@@ -169,16 +174,71 @@
     return [1.25*Math.sin(t*Math.PI/27),.86*Math.sin(t*Math.PI/19),breath,breath*1.21];
   }
 
+  // Layered backdrop motion: focused art and glass reflections on separate planes.
+  function kineticPose(age,side=1,hero=false,enabled=true) {
+    if (!enabled) return [1,0,0,1,0];
+    const fall=clamp(age/330,0,1), pop=clamp(age/540,0,1), settle=1-(1-fall)**3;
+    const bounce=Math.sin(Math.PI*pop)*(1-pop);
+    const alpha=clamp((age+28)/152,0,1);
+    return [alpha,(1-settle)*.15*side,(1-settle)*(hero?.82:.57),
+      .91+.09*settle+bounce*(hero?.19:.088), (1-settle)*-6*side];
+  }
+
+  function coverLayers(pos,enabled=true) {
+    if (!enabled) return [0,0,1,0,0,1.21,0,0,1.18,0];
+    const t=Math.max(0,pos)/1000, wave=(period,phase=0)=>Math.sin(t*Math.PI*2/period+phase);
+    return [2.55*wave(24),1.35*wave(19,.5),1.055+.018*wave(22),
+      -4.1*wave(30,.9),-2.55*wave(24,.8),1.23+.033*wave(26),
+      4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
+  }
+  function bubbleLead(available, animate=true) {
+    return animate ? Math.max(0,Math.min(92,Number.isFinite(available)?Math.floor(available*.085):92)) : 0;
+  }
+  function entrance(type,available=Infinity,style="bubble") {
+    const map=type==="map", side=type==="in"?-1:1;
+    const limit=ms=>Math.max(0,Math.min(ms,available*.82));
+    if(style==="bubble")return {duration:limit(map?340:305),easing:"linear",frames:[
+      {opacity:0,transform:"translate3d("+(side*.24)+"em,"+(map?1.04:.83)+"em,0) scale(.92,.875)",easing:"cubic-bezier(.18,.74,.25,1)"},
+      {opacity:1,transform:"translate3d(0,-.065em,0) scale(1.018,1.031)",offset:.56,easing:"cubic-bezier(.25,.7,.3,1)"},
+      {opacity:1,transform:"translate3d(0,.025em,0) scale(.998,.991)",offset:.83,easing:"ease-out"},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
+    ]};
+    if(style==="slide")return {duration:limit(map?550:490),easing:"cubic-bezier(.19,.77,.25,1)",frames:[
+      {opacity:0,transform:"translate3d("+(side*(map?1.1:3.25))+"em,.47em,0) scale(.977)",filter:"blur(.12em)"},
+      {opacity:.94,transform:"translate3d("+(side*.1)+"em,.045em,0) scale(.998)",filter:"blur(.015em)",offset:.64},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+    ]};
+    if(style==="glass")return {duration:limit(map?665:565),easing:"cubic-bezier(.21,.67,.24,1)",frames:[
+      {opacity:.25,clipPath:"inset(46% 5% 44% 5% round .8em)",transform:"translate3d(0,1.14em,0) scale(.974,.94)",filter:"blur(.13em)"},
+      {opacity:.78,clipPath:"inset(22% 1.5% 17% 1.5% round .62em)",transform:"translate3d(0,.27em,0) scale(.995,.98)",filter:"blur(.04em)",offset:.37},
+      {opacity:1,clipPath:"inset(0% 0% 0% 0% round .4em)",transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+    ]};
+    if(style==="pop")return {duration:limit(map?515:440),easing:"cubic-bezier(.23,.74,.32,1)",frames:[
+      {opacity:0,transform:"translate3d(0,.73em,0) scale(.885)",filter:"blur(.1em)"},
+      {opacity:.99,transform:"translate3d(0,-.075em,0) scale(1.033)",filter:"blur(0px)",offset:.57},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+    ]};
+    return { duration:Math.max(110,Math.min(map?620:535,available*.82)), frames:[
+      {opacity:0,transform:"translate3d("+side*.32+"em,"+(map?2.4:1.85)+"em,0) scale(.965,.935)",filter:"blur(.21em)"},
+      {opacity:.9,transform:"translate3d(0,.12em,0) scale(.995,.99)",filter:"blur(.025em)",offset:.59},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+    ] };
+  }
+
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true,
-    clock: true, intro: true, rail: true, reduce: false, lrclib: false, accent: "ice" };
+    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
   const opts = { ...defaults };
+  let boxStyle="bubble";
+  if(window.__spicyglow_fixture)window.addEventListener("spicy-box-style",event=>{
+    if(["bubble","rise","slide","glass","pop"].includes(event.detail))boxStyle=event.detail;
+  });
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
@@ -213,14 +273,23 @@ button svg { width:52%; height:52%; pointer-events:none }
 input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
 .wall { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse at 32% 16%,#6787b5,transparent 64%),linear-gradient(155deg,#092964,#945766 70%,#1c152c); }
-.art, .back { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
-.art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) }
-.back { object-fit:cover; filter:blur(5.4vmin) saturate(1.22); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--back-scale,1.21)) }
+.art, .back, .refraction, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
+.cover-video { object-fit:cover; opacity:.93; pointer-events:none; filter:blur(.25vmin); transform:scale(1.024) }
+.stage.mini .cover-video { transform:scale(1.015) }
+.cover-video.local { object-fit:contain; opacity:1; filter:none;
+  mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r));
+  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--art-scale,1)) }
+.stage.mini .cover-video.local { mask-image:none; object-fit:contain }
+.wall.playing-cover .art { visibility:hidden }
+.art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
+.back { object-fit:cover; filter:blur(5.4vmin) saturate(1.22); transform:translate3d(var(--back-x,0%),var(--back-y,0%),0) scale(var(--back-scale,1.21)) }
+.refraction { object-fit:cover; opacity:.45; filter:blur(2.35vmin) saturate(1.13); mask-image:radial-gradient(ellipse at 72% 48%,#000 0%,#000b 42%,transparent 78%); transform:translate3d(var(--refract-x,0%),var(--refract-y,0%),0) scale(var(--refract-scale,1.18)) }
+.stage.mini .art { transform:scale(var(--art-scale,1)) }
 .live .wall::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 55% 43%,transparent 14%,#080d1f36 68%,#0505129e 100%),radial-gradient(ellipse at 28% 21%,#d7e4ff24,transparent 46%); }
 .shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
 .stage:not(.live) .shade { background:linear-gradient(180deg,#05071105 24%,#05071008 51%,#02030ca6 100%) }
 .stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; box-shadow:0 0 5px #ffffff66,0 0 65px #adceff4a }
-.stage.mini .shade,.stage.mini .back { opacity:0 }
+.stage.mini .shade,.stage.mini .back,.stage.mini .refraction { opacity:0 }
 .stage.mini .art { mask-image:none; object-fit:cover }
 .stage.wide .wall { inset:8.2% 8%; border-radius:calc(1.35 * var(--v)); box-shadow:0 12px 60px #000a }
 .traffic { position:absolute; top:1.6%; left:1.2%; display:flex; gap:.4vmin; opacity:.84 }
@@ -262,9 +331,17 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext }
-.letter { position:relative; top:.24em; opacity:0; transition:top 235ms cubic-bezier(.16,1,.28,1),opacity 160ms ease-out }
+.letter { position:relative; top:.33em; opacity:0; transition:top 225ms cubic-bezier(.18,1,.27,1),opacity 135ms ease-out }
 .letter.read { top:0; opacity:1 }
 .letter.snap { transition:none }
+.kinetic .current .phrase { font-size:1.24em; font-weight:760; line-height:1.12; letter-spacing:-.05em; overflow-wrap:anywhere }
+.kinetic .current.map .phrase { font-size:1.33em }
+.kinetic-word { display:inline-block; max-width:100%; opacity:var(--k-alpha,0);
+  transform:translate3d(var(--k-x,0em),var(--k-y,.55em),0) rotate(var(--k-tilt,0deg)) scale(var(--k-scale,.9));
+  transform-origin:50% 86% }
+.kinetic-word.hero { color:#e8e0ff; font-weight:880; font-size:1.14em; text-shadow:0 .05em .46em #b48bff55 }
+.still .kinetic-word { opacity:1; transform:none }
+
 .map { width:76%; max-width:76%; border-radius:1.03em; overflow:hidden; align-self:flex-end;
   background:#20232bf7; box-shadow:0 .1em .38em #09091824; position:relative; transform-origin:80% 65% }
 .tile { position:relative; height:3.25em; overflow:hidden; background:#0d457e; transform-origin:bottom }
@@ -384,30 +461,35 @@ input[type=range] { cursor:pointer; min-width:0 }
   const transport = () => btn("back","Previous track") + btn("play","Play or pause") + btn("next","Next track");
   const check = (key, label) => `<label>${label}<input type="checkbox" data-opt="${key}"></label>`;
 
-  // Original schematic artwork. This is a visual cue, not a location request.
+  // Original vector map, inspired by Manhattan’s street grid. Approximate, not for navigation.
   const tile = `<div class="tile">
-    <svg viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="park" x2=".2" y2="1"><stop stop-color="#235585"/><stop offset="1" stop-color="#12706d"/></linearGradient>
-        <pattern id="blocks" width="22" height="33" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
-          <path d="M0 0H22 M0 11H22 M0 22H22 M0 0V33" stroke="#99e2df" stroke-width=".85" opacity=".5"/>
-        </pattern>
-        <linearGradient id="depth" x2="0" y2="1"><stop stop-color="#052056" stop-opacity=".42"/><stop offset=".63" stop-color="#073596" stop-opacity="0"/><stop offset="1" stop-color="#071331" stop-opacity=".58"/></linearGradient>
-      </defs>
-      <rect width="600" height="120" fill="#0e359d"/>
-      <path d="M0 0h36l21 57-12 22 32 41H0z M108 0H417Q392 26 407 54T376 101L367 120H83L64 74l36-27z M485 0H600V80l-39-12-14-27-30 9z" fill="url(#park)"/>
-      <path d="M120 -30L177 133M205 -27L285 122M191 119L363 53M7 57L95 36M87 96Q140 86 163 102T240 101T331 91T382 116M370 -22Q400 39 380 70L336 128" fill="none" stroke="#79bcce" stroke-width="2.6" opacity=".7"/>
-      <path d="M0 0h36l21 57-12 22 32 41H0z M108 0H417Q392 26 407 54T376 101L367 120H83L64 74l36-27z M485 0H600V80l-39-12-14-27-30 9z" fill="url(#blocks)"/>
-      <path d="M220-10L268 99l66-29L296-15Z" fill="#178366" stroke="#66c1ad" stroke-width="2"/>
-      <path d="M246 13q12 5 15 22t19 3l-3-19-18 4z M278 71l16-16 17 4-17 11z" fill="#113da2"/>
-      <path d="M474 65h34m-28 6h22m-26 6h31m-26 6h20" stroke="#78a5ed" opacity=".6"/>
-      <rect width="600" height="120" fill="url(#depth)"/>
-    </svg><div class="pin"></div><div class="mapname">${icon("map")} Maps</div></div>`;
+    <svg viewBox="0 0 600 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="600" height="120" fill="#101820"/>
+      <g transform="rotate(-9 300 60)">
+        <path d="M-50 26Q13 33 50 21T104-12H-50zM508 135q15-22 52-28t90-28v56z" fill="#152d3a"/>
+        <path d="M-50 27Q13 34 50 22T104-11M508 135q15-22 52-28t90-28" fill="none" stroke="#315263" stroke-width="1.5"/>
+        <path d="M-24 31h647 M-24 119h647 M-24 106h647 M-24 16h647 M-24 3h647" stroke="#263846" stroke-width="1" fill="none"/>
+        <path d="${Array.from({length:44},(_,i)=>{const x=11+14*i;return 'M'+x+' -32V153'}).join(' ')}" fill="none" stroke="#263645" stroke-width=".8"/>
+        <path d="M-36 20Q66 40 117 63T245 123M-16 38H642M-16 99H642M-16 13H642M-16 117H642M92-40v210M205-40v210M326-40v210M448-40v210M548-40v210" stroke="#405160" stroke-width="1.2" fill="none"/>
+        <path d="M91 39H503V98H93q-3 0-3-3V42q0-3 1-3z" fill="#20332e" stroke="#577166" stroke-width="1.15"/>
+        <path d="M112 53q42-8 86-1t67 1q15 1 28-1m74 0q65-12 116 0m-359 32q60 3 100-3t79 2q94 6 180 1M114 51q-16 7-11 18t15 16m370-33q10 12 4 22t-12 10" fill="none" stroke="#617568" stroke-width="1" opacity=".65"/>
+        <path d="M173 37v62m62-62q-3 22 2 32t-1 30m66-62q7 18 3 41v21m96-62q-8 28 0 62" fill="none" stroke="#748277" stroke-width="1.1" opacity=".72"/>
+        <path d="M212 48q9-4 20-1l16 10 9 1q1 9-10 11l-6-5-11 1-9-8-13-6zM318 64q16-14 35-13 19 0 35 8l-6 14q-14 6-25 9-10 1-24-3-13-3-17-10zM458 48q17 0 19 6-4 9-14 8l-10-5zM112 77q13-7 20-1l5 9-7 3-14-3z" stroke="#3b6070" fill="#163140" stroke-width="1"/>
+        <path d="M128 49h26v13h-26zM269 55h19v13h-19zM420 59l19-5 9 15-24 6z" fill="#2e4538" stroke="#415c4d" stroke-width=".6"/>
+        <g fill="#98aeaa" font-family="system-ui,sans-serif" font-size="8" font-weight="600" letter-spacing="1">
+          <text x="128" y="32">UPPER WEST SIDE</text><text x="376" y="113">UPPER EAST SIDE</text>
+          <text x="259" y="92" fill="#b3c8af">CENTRAL PARK</text><text x="326" y="72" fill="#9dbcc6" font-size="7" letter-spacing=".65">RESERVOIR</text>
+        </g>
+      </g>
+      <path transform="rotate(52 565 23)" d="M565 31V15m-4 6 4-6 4 6" fill="none" stroke="#b4c4cd" stroke-width="1.1" opacity=".85"/>
+      <text x="565" y="42" text-anchor="middle" fill="#b4c4cd" font-size="7" font-family="system-ui,sans-serif">N</text>
+    </svg><div class="pin"></div><div class="mapname">${icon("map")} NYC</div></div>`;
+
   const ui = `<style>${css}</style>
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="back" alt="" draggable="false"><img class="art" alt="" draggable="false"><div class="shade"></div>
+          <img class="back" alt="" draggable="false"><img class="refraction" alt="" draggable="false" hidden><img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -437,13 +519,21 @@ input[type=range] { cursor:pointer; min-width:0 }
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
         <fieldset>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
+          <label>Lyrics animation<select data-opt="lyricAnimation"><option value="standard">Original</option><option value="kinetic">Kinetic Typography</option></select></label>
+          <label>Cover artwork<select data-opt="artSource"><option value="video">Animated clip when available</option><option value="photo">Original artwork</option></select></label>
+          <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Edge colour<select data-opt="accent"><option value="ice">Ice violet</option><option value="art">Album colour</option></select></label>
           <label>Glow<input type="range" min="0" max="100" data-opt="glow"></label>
           <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
           <label>Sync <output></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
           ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
-          ${check("intro","Cover intro")}${check("reduce","Reduce motion")}
+          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
+        ${window.SpicyCoverMotionPreview ? "" : `<fieldset>
+          <small class="cover-status" role="status">No clip saved for this cover</small>
+          <footer><button data-do="cover-import" disabled>Add cover clip</button><button data-do="cover-remove" disabled>Remove clip</button></footer>
+          <input class="cover-file" type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+        </fieldset>`}
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
@@ -455,6 +545,137 @@ input[type=range] { cursor:pointer; min-width:0 }
     </div>`;
 
 
+  // A user-supplied clip stays in this Spotify profile; never request a remote asset.
+  function mountLocalCover(video, onState) {
+    let dbPromise, key="", revision=0, operation=0, url="", closed=false, state="";
+    let enabled=false, running=false, decoded=false, pending=false, autoplayBlocked=false, lastSeek=-Infinity;
+    video.muted=true; video.defaultMuted=true; video.loop=true; video.playsInline=true; video.preload="auto";
+    function note(next) { if(next!==state) { state=next; onState(next); } }
+    function db() {
+      if (!dbPromise) dbPromise=new Promise((resolve,reject)=>{
+        if (!globalThis.indexedDB) { reject(Error("Storage unavailable")); return; }
+        const req=indexedDB.open("spicyglow-local-covers",1);
+        req.onupgradeneeded=()=>req.result.createObjectStore("covers");
+        req.onblocked=()=>reject(Error("Storage blocked"));
+        req.onerror=()=>reject(req.error);
+        req.onsuccess=()=>{if(closed)req.result.close();resolve(req.result);};
+      });
+      return dbPromise;
+    }
+    async function transact(mode,cb) {
+      const storage=await db();
+      if(closed) throw Error("Closed");
+      return new Promise((resolve,reject)=>{
+        const tx=storage.transaction("covers",mode), req=cb(tx.objectStore("covers"));
+        tx.oncomplete=()=>resolve(req.result);
+        tx.onabort=tx.onerror=()=>reject(tx.error||req.error);
+      });
+    }
+    function resetMedia() {
+      decoded=false; pending=false; autoplayBlocked=false; lastSeek=-Infinity;
+      video.hidden=true; video.pause(); video.removeAttribute("src"); video.load();
+      if(url) { URL.revokeObjectURL(url); url=""; }
+    }
+    function hasFrame() {
+      if(!url||closed||video.currentSrc!==url||video.readyState<2)return;
+      decoded=true; video.hidden=!enabled||autoplayBlocked; if (!autoplayBlocked) note(enabled?"ready":"off");
+    }
+    function badFrame() { if(url&&!closed&&video.error&&video.currentSrc===url){resetMedia();note("error");} }
+    video.addEventListener("loadeddata",hasFrame);
+    video.addEventListener("seeked",hasFrame);
+    video.addEventListener("error",badFrame);
+    async function refresh(next,force=false) {
+      if(closed||(!force&&key===next))return;
+      key=next;
+      const id=++revision;
+      resetMedia();
+      if(!key){note("none");return;}
+      note("loading");
+      try {
+        const file=await transact("readonly",s=>s.get(next));
+        if(closed||id!==revision)return;
+        if(!file){note("none");return;}
+        url=URL.createObjectURL(file);video.src=url;video.load();
+      } catch { if(!closed&&id===revision)note("error"); }
+    }
+    function playable(blob) {
+      return new Promise(resolve=>{
+        const asset=URL.createObjectURL(blob);
+        const probe=document.createElement("video");
+        probe.muted=true; probe.preload="auto";
+        const finish=ok=>{
+          clearTimeout(timer);probe.onerror=probe.onloadeddata=null;
+          probe.removeAttribute("src");probe.load();URL.revokeObjectURL(asset);resolve(ok);
+        };
+        const timer=setTimeout(()=>finish(false),4500);
+        probe.onerror=()=>finish(false);
+        probe.onloadeddata=()=>finish(Number.isFinite(probe.duration)&&probe.duration>.05&&probe.videoWidth>0&&probe.videoHeight>0&&probe.videoWidth*probe.videoHeight<=8_300_000);
+        probe.src=asset;
+      });
+    }
+    async function importClip(file,which) {
+      const id=++operation;
+      if(closed||!which||which!==key||!file)return false;
+      try {
+        if(file.size<12||file.size>30*1024*1024)throw Error("Invalid size");
+        const b=new Uint8Array(await file.slice(0,12).arrayBuffer());
+        const mp4=b[4]===102&&b[5]===116&&b[6]===121&&b[7]===112;
+        const webm=b[0]===26&&b[1]===69&&b[2]===223&&b[3]===163;
+        if(!mp4&&!webm)throw Error("Invalid container");
+        const blob=file.slice(0,file.size,mp4?"video/mp4":"video/webm");
+        if(!await playable(blob))throw Error("Video cannot be decoded");
+        if(closed||id!==operation||which!==key)return false;
+        await transact("readwrite",s=>s.put(blob,which));
+        if(closed||id!==operation||which!==key)return false;
+        await refresh(which,true);
+        return true;
+      } catch { return false; }
+    }
+    async function remove() {
+      const which=key;
+      if(closed||!which)return false;
+      const id=++operation;
+      try {
+        await transact("readwrite",s=>s.delete(which));
+        if(!closed&&id===operation&&which===key)await refresh(which,true);
+        return true;
+      } catch { return false; }
+    }
+    function step(pos,playing,show) {
+      if(closed)return;
+      enabled=!!show&&!document.hidden;
+      running=enabled&&playing;
+      if(!url)return;
+      if(!enabled){video.pause();video.hidden=true;autoplayBlocked=false;note("off");return;}
+      if(decoded&&!autoplayBlocked){video.hidden=false;note("ready");}
+      const d=video.duration,now=performance.now();
+      if(Number.isFinite(d)&&d>.05&&now-lastSeek>=150&&!video.seeking) {
+        const target=Math.max(0,pos||0)/1000%d, drift=Math.abs(target-video.currentTime);
+        if(Math.min(drift,Math.abs(d-drift))>(running ? .30 : .045)) {
+          try {video.currentTime=target;lastSeek=now;} catch {}
+        }
+      }
+      if(!running){if(!video.paused)video.pause();autoplayBlocked=false;return;}
+      if(decoded&&video.paused&&!pending&&!autoplayBlocked) {
+        pending=true;const current=url;
+        Promise.resolve(video.play()).then(()=>{
+          if(url===current&&!running)video.pause();
+        }).catch(()=>{
+          if(url===current){autoplayBlocked=true;video.hidden=true;note("error");}
+        }).finally(()=>{if(url===current)pending=false;});
+      }
+    }
+    function close() {
+      if(closed)return;
+      closed=true;++revision;++operation;resetMedia();
+      video.removeEventListener("loadeddata",hasFrame);
+      video.removeEventListener("seeked",hasFrame);
+      video.removeEventListener("error",badFrame);
+      dbPromise?.then(conn=>conn.close(),()=>{});
+    }
+    return {setKey:refresh,import:importClip,remove,step,close};
+  }
+
   function mount(S) {
     const P = S.Player;
     const host = document.createElement("div");
@@ -464,6 +685,14 @@ input[type=range] { cursor:pointer; min-width:0 }
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
     const thread = $(".conversation"), edge = $(".edge"), ctx = edge.getContext("2d");
+    const coverVideo=$(".cover-video"), coverStatus=$(".cover-status");
+    const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
+    const coverModule=coverPreview || mountLocalCover(coverVideo,state=>{
+      wall.classList.toggle("playing-cover",state==="ready");
+      coverStatus.textContent=({none:"No clip saved for this cover",loading:"Loading local cover clip…",
+        ready:"Local cover clip ready",off:"Local clip saved · showing artwork",error:"Clip unavailable · showing artwork"})[state];
+    });
+    coverVideo.classList.toggle("local",!coverPreview);
     const previouslyFocused = document.activeElement;
     document.body.appendChild(host);
     stage.focus({ preventScroll: true });
@@ -476,10 +705,30 @@ input[type=range] { cursor:pointer; min-width:0 }
     const total = () => Number(get("getDuration")) || Number(P.data?.item?.metadata?.duration) || 0;
     const format = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
     const playing = () => !!get("isPlaying", false);
-    let active = true, mode = "", track = "", serial = 0, lookup, lines = [], beats = [], albumHue = "#9273ff";
-    let cursor = -2, seen = 0, wordNodes = [], lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
-    let lastClock = "", lastPlaying, lastMute, path, frame, playhead = 0, delay1, delay2, idle;
-    let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, lastPaintPos = NaN, phase = 0;
+    let active = true, mode = "", track = "", coverKey="", pendingCoverKey="";
+    let serial = 0, lookup, lines = [], beats = [], albumHue = "#9273ff";
+    function syncCoverKey(item) {
+      if(coverPreview)return;
+      // Prefer the exact album URI; never match an edition by its title.
+      const album=[item?.metadata?.album_uri,item?.album?.uri].find(uri=>/^spotify:album:[a-z0-9]{22}$/i.test(uri));
+      const uri=item?.uri;
+      const next=album||(/^spotify:track:[a-z0-9]{22}$/i.test(uri)?uri:"");
+      if(next===coverKey)return;
+      coverKey=next;pendingCoverKey="";coverModule.setKey(next);
+      $(".panel [data-do=cover-import]").disabled=!next;
+      $(".panel [data-do=cover-remove]").disabled=!next;
+    }
+    async function importCover() {
+      const el=$(".cover-file"), file=el.files[0], key=pendingCoverKey;
+      el.value="";pendingCoverKey="";
+      if(!file||!key||key!==coverKey)return;
+      if(!await coverModule.import(file,key)&&active&&key===coverKey)
+        S.showNotification?.("Choose a playable MP4 or WebM cover clip under 30 MB.");
+      videoStep();
+    }
+    let cursor = -2, seen = 0, wordNodes = [], kineticNodes = [], lyricLead = 0, lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
+    let lastClock = "", lastPlaying, lastMute, fringe, frame, playhead = 0, delay1, delay2, idle;
+    let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, lastPaintPos = NaN, neonClock = 0, neonLast = NaN;
     let tintRGB = [128,91,255];
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
     const animations = new Set();
@@ -505,40 +754,58 @@ input[type=range] { cursor:pointer; min-width:0 }
       const scale = Math.min(devicePixelRatio || 1, 1512 / w, 1000 / h);
       edge.width = Math.round(w * scale);
       edge.height = Math.round(h * scale);
-      const W = edge.width, H = edge.height, r = Math.min(W,H) * .014;
-      path = new Path2D();
-      path.moveTo(r, 1);
-      path.lineTo(W - r, 1); path.quadraticCurveTo(W - 1, 1, W - 1, r);
-      path.lineTo(W - 1, H - r); path.quadraticCurveTo(W - 1, H - 1, W - r, H - 1);
-      path.lineTo(r, H - 1); path.quadraticCurveTo(1, H - 1, 1, H - r);
-      path.lineTo(1, r); path.quadraticCurveTo(1, 1, r, 1);
-      path.closePath();
+      const W = edge.width, H = edge.height;
+      const depth = Math.max(3, Math.round(Math.min(W, H) * .116));
+      const mask=document.createElement("canvas");
+      mask.width=W; mask.height=H;
+      const brush=mask.getContext("2d");
+      fringe=brush ? mask : null;
+      if(brush) for(const [x,y,w,h,vertical,reverse,strength] of [
+        [0,0,W,depth,true,false,.58],
+        [0,H-depth,W,depth,true,true,.58],
+        [0,0,depth,H,false,false,1],
+        [W-depth,0,depth,H,false,true,1]
+      ]){
+        const origin=vertical ? y : x;
+        const end=origin+(vertical ? h : w);
+        const a=reverse?end:origin,b=reverse?origin:end;
+        const gradient=vertical?brush.createLinearGradient(0,a,0,b):brush.createLinearGradient(a,0,b,0);
+        for(const [stop,alpha] of [[0,.94],[.07,.76],[.17,.54],[.31,.29],[.49,.12],[.68,.035],[.86,.006],[1,0]])
+          gradient.addColorStop(stop,"rgba(255,255,255,"+alpha*strength+")");
+        brush.fillStyle=gradient; brush.fillRect(x,y,w,h);
+      }
+      neonLast=NaN;
       lastPaint = -Infinity;
       fit();
     }
 
-    // Wide feathered bloom, capped backing store, no independent clock.
+    // The three classic speeds use a continuous glow, never the recoil/hold travel curve.
     function paint(pos,now,running) {
-      if (!path || !ctx || !opts.glow) return;
-      if (lastPaint > -Infinity && (now-lastPaint < 15 || !motion() || (!running && pos === lastPaintPos))) return;
-      const dt = Math.min(100,Math.max(16,now-lastPaint));
-      lastPaint = now; lastPaintPos = pos;
-      const W=edge.width,H=edge.height,size=Math.min(W,H);
-      const n=indexAt(beats,pos),beat=beats[n],real=beat && pos<beat.at+beat.length+100;
-      const f=real ? clamp((pos-beat.at)/beat.length,0,1) : 0;
-      phase=motion() ? (real?n+phaseTravel(f):pos/670)*.82 : 0;
+      if (!fringe || !ctx || !opts.glow) return;
+      if (lastPaint > -Infinity && (now-lastPaint < 24 || !motion() || (!running && pos === lastPaintPos))) return;
+      const dt = Number.isFinite(neonLast) ? clamp(now-neonLast,0,120) : 0;
+      if (running) neonClock += dt;
+      neonLast=now; lastPaint=now; lastPaintPos=pos;
+      const W=edge.width,H=edge.height;
+      const laps = motion() ? legacyNeonLaps(opts.neon,pos,total(),neonClock) : .21;
+      const angle = (laps % 1) * Math.PI*2;
       const target=(opts.accent==='art'?albumHue:'#805bff').slice(1).match(/../g).map(x=>parseInt(x,16));
-      tintRGB=tintRGB.map((c,i)=>c+(target[i]-c)*(motion()&&running?1-Math.exp(-dt/155):1));
-      const tint=a=>'rgba('+tintRGB.map(Math.round).join(',')+','+a+')';
-      const grad=typeof ctx.createConicGradient==='function'?ctx.createConicGradient(phase-2.12,W*.5,H*.5):null;
-      if(grad)for(const [stop,color] of [[0,tint(0)],[.11,tint(.09)],[.18,tint(.3)],[.28,tint(.82)],[.39,'#e3eeff'],[.46,'#fcfdff'],[.57,'#c4d7ff'],[.68,tint(.83)],[.79,tint(.36)],[.9,tint(.06)],[1,tint(0)]])grad.addColorStop(stop,color);
-      ctx.clearRect(0,0,W,H);
-      ctx.strokeStyle=grad||tint(.72);
-      const pulse=real&&motion()?1+.16*(1-ease(f)):1;
-      for(const [width,alpha] of [[.14,.024],[.111,.039],[.087,.051],[.066,.073],[.048,.105],[.034,.14],[.023,.18],[.015,.24],[.009,.34],[.004,.48]]){
-        ctx.globalAlpha=alpha;ctx.lineWidth=Math.max(1.5,size*width*pulse);ctx.stroke(path);
+      tintRGB=tintRGB.map((c,i)=>c+(target[i]-c)*(motion()&&running&&dt?1-Math.exp(-dt/145):1));
+      const conic=typeof ctx.createConicGradient==='function'?ctx.createConicGradient(angle,W*.5,H*.5):null;
+      if(conic) for(let i=0;i<=96;i++){
+        const t=i/96, p=t-.50, sigma=p<0?.215:.113;
+        const core=Math.exp(-.5*(p/sigma)**2)*Math.sin(Math.PI*t)**.65;
+        const trail=.17*Math.exp(-.5*((t-.22)/.145)**2)*Math.sin(Math.PI*t);
+        const heat=Math.min(1,core+trail);
+        const rgb=tintRGB.map((n,j)=>Math.round(n+([248,250,255][j]-n)*heat**2*.81));
+        conic.addColorStop(t,`rgba(${rgb.join(",")},${.09+.88*heat})`);
       }
-      ctx.globalAlpha=1;
+      ctx.clearRect(0,0,W,H);
+      ctx.fillStyle=conic||`rgba(${tintRGB.map(Math.round).join(",")},.62)`;
+      ctx.fillRect(0,0,W,H);
+      ctx.globalCompositeOperation="destination-in";
+      ctx.drawImage(fringe,0,0);
+      ctx.globalCompositeOperation="source-over";
     }
 
     function fit() {
@@ -580,9 +847,20 @@ input[type=range] { cursor:pointer; min-width:0 }
         group.setAttribute("aria-hidden","true");
         wordNodes = [];
         const shown = document.createDocumentFragment();
-        for (const { word } of line.words) {
+        const kinetic=opts.lyricAnimation==="kinetic";
+        const heroIndex=kinetic ? line.words.reduce((best,item,i)=>graphemes(item.word.trim()).length>graphemes(line.words[best]?.word.trim()||"").length?i:best,0) : -1;
+        for (const [index,{word,at}] of line.words.entries()) {
           const before = word.match(/^\s*/u)[0], after = word.match(/\s*$/u)[0];
           shown.append(before);
+          if(kinetic) {
+            const token=document.createElement("span");
+            const hero=index===heroIndex;
+            token.className=hero?"kinetic-word hero":"kinetic-word";
+            token.textContent=word.trim();
+            kineticNodes.push({token,at,side:index%2===0?1:-1,hero,stamp:NaN});
+            shown.append(token,after);
+            continue;
+          }
           for (const letter of graphemes(word.trim())) {
             const span = document.createElement("span");
             span.className = "letter";
@@ -605,8 +883,11 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (!box.hidden) positions.set(box.dataset.lyricIndex,box.getBoundingClientRect());
       const rows = threadRows(lines,i,opts.mode);
       cursor = i;
+      const available=lines[i+1] && lines[i] ? lines[i+1].at-lines[i].at : Infinity;
+      lyricLead=boxStyle==="bubble" ? bubbleLead(available,animateChange) : 0;
       seen = 0;
       wordNodes = [];
+      kineticNodes = [];
       const frag = document.createDocumentFragment();
       for (const { line,type,index } of rows) {
         const node = makeBox(line,type,index !== i);
@@ -624,19 +905,16 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (!from?.height || prior.hidden || prior === box) continue;
         const to = prior.getBoundingClientRect();
         animate(prior,[{ transform:"translate("+(from.left-to.left)+"px,"+(from.bottom-to.bottom)+"px)" },
-          { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], 410,"cubic-bezier(.16,1,.3,1)");
+          { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], boxStyle==="bubble"?265:boxStyle==="slide"?470:410,"cubic-bezier(.16,1,.3,1)");
         if (prior.classList.contains("map") && Number(prior.dataset.lyricIndex) === i-1)
           animate(prior.querySelector(".tile"),[{height:"3.25em"},{height:"1.72em"}],310,"cubic-bezier(.23,.8,.26,1)");
       }
-      const map = type === "map", side = type === "in" ? -1 : 1;
-      animate(box, [
-        { opacity:.02, transform:`translate(${side * .35}em,1.65em) scale(.96,.88)`, filter:"blur(3px)" },
-        { opacity:1, transform:"translateY(-.07em) scale(1.015,1.009)", offset:.72, filter:"blur(0px)" },
-        { opacity:1, transform:"none", filter:"none" }
-      ], map ? 480 : 420, "cubic-bezier(.16,1,.3,1)");
-      if (map) {
-        animate(box.querySelector(".pin"),[{opacity:0,scale:.25},{opacity:1,scale:1.15},{scale:1}],355,undefined,160);
-        animate(box.querySelector(".place"),[{opacity:0,transform:"translateY(.7em)"},{opacity:1,transform:"none"}],265,undefined,280);
+      const arrival=entrance(type,available,boxStyle);
+      if (window.__spicyglow_fixture) box.dataset.entrance = boxStyle;
+      animate(box,arrival.frames,arrival.duration,arrival.easing||"cubic-bezier(.22,.62,.26,1)");
+      if (type === "map") {
+        animate(box.querySelector(".pin"),[{opacity:0,scale:.25},{opacity:1,scale:1.15},{scale:1}],355,undefined,boxStyle==="glass" ? Math.round(arrival.duration*.52) : 160);
+        animate(box.querySelector(".place"),[{opacity:0,transform:"translateY(.7em)"},{opacity:1,transform:"none"}],265,undefined,boxStyle==="glass" ? Math.round(arrival.duration*.66) : 280);
       }
     }
 
@@ -647,7 +925,23 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastMs = time;
       if (cursor !== i) changeLine(i, jump);
       if (!line || line.rest) return;
-      const limit = motion() ? indexAt(line.letters,time) + 1 : line.letters.length;
+      if (opts.lyricAnimation==="kinetic") {
+        const lookupTime=motion()?time:Infinity;
+        for (const node of kineticNodes) {
+          const age=clamp(lookupTime-Math.max(node.at,line.at+(jump?0:lyricLead)),-90,540);
+          if (age===node.stamp) continue;
+          node.stamp=age;
+          const pose=kineticPose(age,node.side,node.hero,motion());
+          const [alpha,x,y,scale,tilt]=pose;
+          node.token.style.setProperty("--k-alpha",alpha.toFixed(3));
+          node.token.style.setProperty("--k-x",x.toFixed(3)+"em");
+          node.token.style.setProperty("--k-y",y.toFixed(3)+"em");
+          node.token.style.setProperty("--k-scale",scale.toFixed(3));
+          node.token.style.setProperty("--k-tilt",tilt.toFixed(2)+"deg");
+        }
+        return;
+      }
+      const limit = motion() ? (indexAt(line.letters,time-(jump?0:lyricLead)) + 1) : line.letters.length;
       const snap = jump || !playing();
       while (seen > limit) {
         const node = wordNodes[--seen];
@@ -732,7 +1026,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const image = raw.replace(/^spotify:image:([a-f\d]+)$/i, "https://i.scdn.co/image/$1");
       artUrl = /^(https:\/\/([a-z0-9-]+\.)*(scdn\.co|spotifycdn\.com|spotifycdn\.net|spotify\.com)\/|spotify:|data:image\/|blob:)/i.test(image) ? image : "";
       const version = ++artSerial;
-      const imgs = [$(".back"),$(".art")];
+      const imgs = [$(".back"),$(".refraction"),$(".art")];
       imgs.forEach(img => { img.hidden = true; img.removeAttribute("src"); });
       if (!artUrl) return;
       const probe = new Image();
@@ -741,7 +1035,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         imgs.forEach(img => {
           img.src = artUrl;
           img.hidden = false;
-          if (mode === "live") animate(img, [{ opacity:0 },{ opacity:1 }],450);
+          if (mode === "live") animate(img,[{opacity:0},{opacity:img.classList.contains("refraction") ? .45 : 1}],450);
         });
       };
       probe.onerror = () => { if (version === artSerial) artUrl = ""; };
@@ -767,6 +1061,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     function syncTrack(force = false) {
       if (!active) return;
       const item = P.data?.item, uri = item?.uri || "", meta = item?.metadata || {};
+      syncCoverKey(item);
       if (!force && uri === track) {
         const available = meta.image_xlarge_url || meta.image_large_url || meta.image_url;
         if (available && available !== originalSource) cover(meta);
@@ -815,6 +1110,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       const run = playing(), mute = get("getMute",false);
       if (run !== lastPlaying) {
+        neonLast = NaN;
         lastPlaying = run;
         stage.classList.toggle("pause", !run);
         for (const b of all(".play")) b.innerHTML = icon(run ? "pause" : "play");
@@ -834,20 +1130,22 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (opts.timeline) $(".duration").textContent = format(total());
     }
     function updateCover(pos,force=false) {
-      if (!force && (!motion() || pos === lastCoverPos)) return;
+      const enabled=motion() && opts.coverMotion;
+      if (!force && (!enabled || pos === lastCoverPos)) return;
       lastCoverPos = pos;
-      const [x,y,art,back] = coverPose(pos,motion());
-      wall.style.setProperty("--art-x",x.toFixed(3)+"%");
-      wall.style.setProperty("--art-y",y.toFixed(3)+"%");
-      wall.style.setProperty("--art-scale",art.toFixed(5));
-      wall.style.setProperty("--back-scale",back.toFixed(5));
+      const pose=coverLayers(pos,enabled);
+      const names=["art-x","art-y","art-scale","back-x","back-y","back-scale","refract-x","refract-y","refract-scale","art-rot"];
+      const units=["%","%","","%","%","","%","%","","deg"];
+      for (let i=0;i<names.length;i++) wall.style.setProperty("--"+names[i],pose[i].toFixed(units[i]?3:5)+units[i]);
     }
+    function videoStep(){coverModule?.step(msNow(),playing(),opts.artSource==="video"&&motion());}
+    listen(document,"visibilitychange",videoStep);
     function tick(now) {
       if (!active) return;
       if (!document.hidden) {
         if (now - lastPoll >= 200) {
           syncTrack();
-          status();
+          status(); videoStep();
           lastPoll = now;
         }
         if (now - lastFrame >= (lastPlaying && motion() ? 14 : 48)) {
@@ -874,19 +1172,21 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".seek").hidden = !opts.timeline;
       if (!opts.timeline) dragging = false;
       stage.classList.toggle("still", !motion());
+      stage.classList.toggle("kinetic",opts.lyricAnimation==="kinetic");
       stage.style.setProperty("--shade", clamp(opts.shade,0,85) / 100);
       stage.style.setProperty("--glow", clamp(opts.glow,0,100) / 100);
       $("output").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
       for (const n of ["clock","glow"]) $(".dock [data-do=" + n + "]").setAttribute("aria-pressed", String(!!opts[n]));
       if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
       if (!key || key === "clock") resize();
-      if (!key || key === "reduce") updateCover(msNow(),true);
+      if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
       lastPaint = -Infinity;
-      if (!key || ["mode","offset","reduce"].includes(key)) {
+      if (!key || ["mode","offset","reduce","lyricAnimation"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
       }
       if (!motion()) for (const a of animations) a.cancel();
+      if(!key || key==="artSource" || key==="reduce") videoStep();
       if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
     }
     function stopIntro() { clearTimeout(delay1); clearTimeout(delay2); }
@@ -945,6 +1245,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       chat:() => { opts.mode = "mixed"; apply("mode"); save(); view("live"); },
       map:() => { opts.mode = "map"; apply("mode"); save(); view("live"); },
       import:() => { pendingFileTrack = track; $(".file").click(); },
+      "cover-import":() => { pendingCoverKey=coverKey; $(".cover-file")?.click(); },
+      "cover-remove":async() => {
+        if(coverKey&&!await coverModule.remove())S.showNotification?.("Could not remove the saved cover clip.");
+      },
       reload:() => syncTrack(true),
       reset:() => {
         const retry = opts.lrclib && source !== "Local LRC";
@@ -967,7 +1271,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const result = actions[action]?.();
       if (result?.catch) result.catch(() => S.showNotification?.("This control is unavailable on the current device."));
       if (panel.contains(button) && ["album","lyrics"].includes(action)) settings(false);
-      if (e.detail && action !== "import") stage.focus({preventScroll:true});
+      if (e.detail && !["import","cover-import"].includes(action)) stage.focus({preventScroll:true});
       lastPoll = -Infinity;
     });
     listen(stage,"input",e => {
@@ -986,6 +1290,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     listen($(".seek input"),"change",e => { dragging = false; seek(total() * e.target.value / 1000); });
     listen($(".seek input"),"pointercancel",() => { dragging = false; });
     listen($(".file"),"change",importLyrics);
+    if(!coverPreview)listen($(".cover-file"),"change",importCover);
     listen(window,"keydown",e => {
       if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape") {
@@ -1008,7 +1313,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     },true);
     listen(window,"resize",resize);
     listen(reduced,"change",() => apply("reduce"));
-    const update = () => { if (active) { syncTrack(); lastPoll = -Infinity; } };
+    const update = () => { if (active) { syncTrack(); videoStep(); lastPoll = -Infinity; } };
     P.addEventListener?.("songchange",update);
     P.addEventListener?.("onplaypause",update);
     function close() {
@@ -1017,7 +1322,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
       P.removeEventListener?.("onplaypause",update);
-      stopIntro(); clearTimeout(idle); cancelAnimationFrame(frame);
+      stopIntro(); clearTimeout(idle); cancelAnimationFrame(frame); coverModule?.close();
       for (const anim of animations) anim.cancel();
       if (document.fullscreenElement === host) document.exitFullscreen?.().catch(() => {});
       host.remove();
