@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.18
+// VERSION: 1.5.19
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -1827,6 +1827,10 @@ button, input, select { font:inherit; color:inherit; accent-color:var(--blue) }
 .clip-marker {position:absolute;z-index:20;left:12%;top:12%;width:90px;height:30px;pointer-events:none}
 .clip-download[aria-disabled=true] {display:none}
 .clip-download {color:#b5dfff}
+.clip-saved-toast {position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;max-width:90vw;
+  padding:10px 16px;border:1px solid #8ce1b6;border-radius:12px;background:#102a21;color:#edfff6;
+  font:600 14px system-ui;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.clip-saved-toast:empty {display:none}
 button, select { cursor:pointer; border:0; background:none; padding:0 }
 button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #9fe0ff; outline-offset:3px }
 button { position:relative; display:inline-flex; justify-content:center; align-items:center; transition:background .16s,transform .18s,opacity .25s }
@@ -2119,6 +2123,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         <div class="seek"><span class="elapsed"></span><input type="range" min="0" max="1000" aria-label="Position"><span class="duration"></span></div>
       </div>
 
+      <div class="clip-saved-toast" role="status"></div>
       <canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
@@ -2138,12 +2143,13 @@ input[type=range] { cursor:pointer; min-width:0 }
             <small>Connect the Spotify window or your own tab once. Then press F for fullscreen and capture as many ranges as needed. Visual-only; no Spotify audio.</small>
             <footer><button type="button" class="clip-connect">Connect Spotify window</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
             <small class="clip-sharing" role="status">Window not connected.</small>
-            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download again</a></footer>
+            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download clip</a> <button class="clip-save-as" type="button" hidden>Save clip as…</button></footer>
+            <small class="clip-folder-name">Save to: default Downloads</small>
+            <button type="button" class="clip-allow-downloads" hidden>Choose Downloads for direct save</button>
             <details class="settings-sub"><summary>Export options</summary>
               <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
               <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
-            <small class="clip-folder-name">Save to: default Downloads</small>
             </details>
             <small class="clip-status" role="status"></small>
             <small class="clip-quality-note" hidden></small>
@@ -2259,14 +2265,38 @@ input[type=range] { cursor:pointer; min-width:0 }
     const total = () => Number(get("getDuration")) || Number(P.data?.item?.metadata?.duration) || 0;
     const format = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
     const playing = () => !!get("isPlaying", false);
-    let clipURL="",saveFolder=null,folderGeneration=0;
+    let clipURL="",clipBlob=null,saveFolder=null,folderGeneration=0,clipToastTimer,folderWriteQueue=Promise.resolve();
     const clipStatus=$(".clip-status"),clipDownload=$(".clip-download"),
-      clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note");
+      clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note"),
+      clipSaveAs=$(".clip-save-as"),clipAllowDownloads=$(".clip-allow-downloads");
+    const clipToast=$(".clip-saved-toast");
     const folderSettings=clipFolderPreference();
+    const confirmedSave=(name,folder="")=>{
+      const message="Saved "+(folder?"to "+folder+": ":"")+name;
+      clipStatus.textContent=clipToast.textContent=message;
+      clearTimeout(clipToastTimer);
+      clipToastTimer=setTimeout(()=>{clipToast.textContent="";},5500);
+    };
+    const writeClipFile=async(file,blob)=>{
+      const writer=await file.createWritable();
+      try{await writer.write(blob);await writer.close();}catch(error){try{await writer.abort();}catch{}throw error;}
+      if((await file.getFile()).size!==blob.size)throw Error("Saved file has the wrong size.");
+    };
+    const saveClipToFolder=(dir,name,blob,checkPermission)=>{
+      const job=folderWriteQueue.then(async()=>{
+        if(checkPermission&&await dir.queryPermission({mode:"readwrite"})!=="granted")throw Error("Folder permission is not active.");
+        await writeClipFile(await dir.getFileHandle(name,{create:true}),blob);
+        confirmedSave(name,dir.name);
+      });
+      folderWriteQueue=job.catch(()=>{});
+      return job;
+    };
     const updateFolder=()=>{
       $(".clip-folder-name").textContent=saveFolder?"Save to: "+saveFolder.name:"Save to: default Downloads";
       $(".clip-default-folder").hidden=!saveFolder;
+      clipAllowDownloads.hidden=!!saveFolder||typeof window.showDirectoryPicker!=="function";
     };
+    updateFolder();
     folderSettings.get().then(handle=>{if(!folderGeneration&&handle){saveFolder=handle;updateFolder();}}).catch(()=>{});
     const clipShare=makeClipShare(options=>navigator.mediaDevices.getDisplayMedia(options),state=>{
       $(".clip-connect").disabled=state!=="off";
@@ -2280,24 +2310,29 @@ input[type=range] { cursor:pointer; min-width:0 }
       }).catch(error=>{clipStatus.textContent=error?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable.":error.message;});
     });
     listen($(".clip-disconnect"),"click",()=>{clipRecorder.abort();clipShare.disconnect();clipStatus.textContent="Window sharing stopped.";});
-    listen($(".clip-folder"),"click",async()=>{
+    const chooseClipFolder=async()=>{
       if(typeof window.showDirectoryPicker!=="function"){
         clipStatus.textContent="This Spotify build cannot select a folder here. Downloads use the app’s download settings.";return;
       }
       try{
         const dir=await window.showDirectoryPicker({id:"spicyglow-clips",mode:"readwrite",startIn:"downloads"});
         folderGeneration++;saveFolder=dir;updateFolder();
-        await folderSettings.set(dir).catch(()=>{});
-        clipStatus.textContent="Save folder selected.";
-      }catch(error){if(error?.name!=="AbortError")clipStatus.textContent="Could not open the folder picker. Continue with default Downloads.";}
-    });
+        folderSettings.set(dir).catch(()=>{});
+        const blob=clipBlob,name=clipDownload.download;
+        if(!blob){clipStatus.textContent="Future clips will save directly to "+dir.name+" while access is granted.";return;}
+        try{await saveClipToFolder(dir,name,blob,false);}
+        catch(error){clipStatus.textContent="Could not save to "+dir.name+" ("+(error?.name||"write error")+"). "+(clipSaveAs.hidden?"Use Download clip.":"Use Save clip as… or Download clip.");}
+      }catch(error){if(error?.name!=="AbortError")clipStatus.textContent="Could not open the folder picker. Normal downloads are still available.";}
+    };
+    listen($(".clip-folder"),"click",chooseClipFolder);
+    listen(clipAllowDownloads,"click",chooseClipFolder);
     listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;updateFolder();folderSettings.set(null).catch(()=>{});});
     const currentID=()=>P.data?.item?.uri||"";
     function clearClip(){
       clipPreview.pause();clipPreview.removeAttribute("src");clipPreview.hidden=true;
       clipQuality.textContent="";clipQuality.hidden=true;
       if(clipURL)URL.revokeObjectURL(clipURL);
-      clipURL="";clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
+      clipURL="";clipBlob=null;clipSaveAs.hidden=true;clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
     }
     const clipRecorder=makeClipRecorder({
       stage,host,marker:$(".clip-marker"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
@@ -2311,9 +2346,10 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(active){resize();settings(true);}
       },
       onDone:async(blob,start,end,quality,fps,detail,trackTitle)=>{
-        clearClip();clipURL=URL.createObjectURL(blob);
+        clearClip();clipBlob=blob;clipURL=URL.createObjectURL(blob);
+        clipSaveAs.hidden=typeof window.showSaveFilePicker!=="function";
         clipPreview.src=clipURL;clipPreview.hidden=false;
-        clipQuality.textContent="Saved-file preview. "+detail;clipQuality.hidden=false;
+        clipQuality.textContent="Export preview. "+detail;clipQuality.hidden=false;
         const title=String(trackTitle||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
         const ext=blob.type.includes("mp4")?"mp4":"webm";
         const stamp=new Date().toISOString().replace(/[^0-9]/g,"");
@@ -2322,15 +2358,25 @@ input[type=range] { cursor:pointer; min-width:0 }
         const chosen=saveFolder;
         if(chosen){
           try{
-            if(await chosen.queryPermission({mode:"readwrite"})!=="granted")throw Error("Folder permission is not active.");
-            const file=await chosen.getFileHandle(name,{create:true}), writer=await file.createWritable();
-            try{await writer.write(blob);await writer.close();}catch(error){await writer.abort().catch(()=>{});throw error;}
-            clipStatus.textContent="Saved automatically to "+chosen.name+".";
+            await saveClipToFolder(chosen,name,blob,true);
             return;
           }catch{}
         }
-        clipDownload.click();
-        clipStatus.textContent=chosen?"Folder access unavailable. Download requested instead.":"Download requested automatically. If it was blocked, select Download again.";
+        try{clipDownload.click();}catch{}
+        clipStatus.textContent=(chosen?"Folder access unavailable. ":"")+"Download requested. If the file is missing from Downloads, click Download clip"+(clipSaveAs.hidden?".":" or use Save clip as…");
+      }
+    });
+    listen(clipSaveAs,"click",async()=>{
+      const blob=clipBlob,name=clipDownload.download;
+      if(!blob||typeof window.showSaveFilePicker!=="function")return;
+      try{
+        const mp4=blob.type.includes("mp4");
+        const file=await window.showSaveFilePicker({id:"spicyglow-export",startIn:"downloads",suggestedName:name,
+          types:[{description:mp4?"MP4 video":"WebM video",accept:{[mp4?"video/mp4":"video/webm"]:[mp4?".mp4":".webm"]}}]});
+        await writeClipFile(file,blob);
+        confirmedSave(file.name);
+      }catch(error){
+        if(error?.name!=="AbortError")clipStatus.textContent="Could not write the file. Try Download clip instead.";
       }
     });
     const updateClipFormat=()=>{
@@ -2355,7 +2401,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const quality=$(".clip-size").value;
       try{
         const [start,end]=clipBounds(clipTime($(".clip-start").value),clipTime($(".clip-end").value),total(),quality);
-        clearClip();clipRecorder.save({start,end,quality,fps:Number($(".clip-fps").value)===30?30:60,format:$(".clip-format").value,title:P.data?.item?.metadata?.title});
+        clipRecorder.save({start,end,quality,fps:Number($(".clip-fps").value)===30?30:60,format:$(".clip-format").value,title:P.data?.item?.metadata?.title});
       }catch(error){clipStatus.textContent=error.message;}
     });
     let active = true, mode = "", track = "";
@@ -2936,7 +2982,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     P.addEventListener?.("onplaypause",update);
     function close() {
       if (!active) return;
-      clipRecorder.abort();clipShare.disconnect();clearClip();
+      clipRecorder.abort();clipShare.disconnect();clearClip();clearTimeout(clipToastTimer);
       active = false; serial++;
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
