@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.10
+// VERSION: 1.5.11
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -601,11 +601,108 @@
     const resolution=url.match(/_(\d{3})x\1-\.mp4$/)?.[1];
     return (light?[360,408,456,486]:[360,408,456,486,768]).includes(Number(resolution))?url:"";
   }
-  function mountAlbumMotion(video,notify){
+  // Compatibility rendering is local. Fetch only pinned upstream runtime files
+  // and a size-limited, tokenless Apple motion file already validated above.
+  const compatRuntime={
+    base:"https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.",
+    js:"b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21",
+    wasm:"9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7"
+  };
+  async function boundedArtworkDownload(url,limit,signal,hash){
+    const res=await fetch(url,{signal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!res.ok||!res.body||Number(res.headers.get("content-length"))>limit)throw Error("Download unavailable");
+    const r=res.body.getReader(), pieces=[];let size=0;
+    try{
+      for(;;){
+        const {done,value}=await r.read();if(done)break;
+        size+=value.byteLength;
+        if(size>limit)throw Error("Download too large");
+        pieces.push(value);
+      }
+    }catch(error){await r.cancel().catch(()=>{});throw error;}
+    const bytes=new Uint8Array(size);
+    let at=0;for(const piece of pieces){bytes.set(piece,at);at+=piece.byteLength;}
+    if(hash){
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+        b=>b.toString(16).padStart(2,"0")).join("");
+      if(digest!==hash)throw Error("Converter checksum mismatch");
+    }
+    return bytes;
+  }
+  let compatEngine=null;
+  const compatCache=new Map();
+  function compatibilityRuntime(){
+    if(!compatEngine){
+      const signal=AbortSignal.timeout(35000);
+      compatEngine=Promise.all([
+        boundedArtworkDownload(compatRuntime.base+"js",160000,signal,compatRuntime.js),
+        boundedArtworkDownload(compatRuntime.base+"wasm",34000000,signal,compatRuntime.wasm)
+      ]).catch(error=>{compatEngine=null;throw error;});
+    }
+    return compatEngine;
+  }
+  function compatWorkerMain(){
+    self.onmessage=async({data})=>{
+      try{
+        importScripts(data.js);
+        const m=await self.createFFmpegCore({
+          mainScriptUrlOrBlob:data.js+"#"+btoa(JSON.stringify({wasmURL:data.wasm,workerURL:""}))
+        });
+        m.FS.writeFile("art.mp4",new Uint8Array(data.input));
+        m.setTimeout(29000);
+        m.exec("-nostdin","-threads","1","-i","art.mp4","-map","0:v:0","-an","-sn","-dn",
+          "-t","24","-vf","fps=12,scale=360:360:force_original_aspect_ratio=decrease:force_divisible_by=2",
+          "-c:v","libvpx","-threads","1","-deadline","realtime","-cpu-used","8",
+          "-crf","15","-b:v","500k","-y","art.webm");
+        if(m.ret!==0)throw Error("Cannot convert the album video");
+        const bytes=m.FS.readFile("art.webm");
+        if(bytes.byteLength<64||bytes.byteLength>6000000)throw Error("Invalid converted artwork");
+        const output=bytes.slice().buffer;
+        self.postMessage({output},[output]);
+      }catch{self.postMessage({error:true});}
+    };
+  }
+  async function compatibleAppleArtwork(url,signal){
+    if(signal.aborted||!appleArtworkURL(url,"mp4")||!globalThis.crypto?.subtle||typeof Worker!=="function")throw Error("Compatible artwork unavailable");
+    if(compatCache.has(url))return compatCache.get(url);
+    const downloadSignal=typeof AbortSignal.any==="function"?AbortSignal.any([signal,AbortSignal.timeout(20000)]):signal;
+    const [[js,wasm],input]=await Promise.all([compatibilityRuntime(),boundedArtworkDownload(url,12000000,downloadSignal)]);
+    if(signal.aborted)throw Error("Artwork cancelled");
+    const links=[URL.createObjectURL(new Blob(["("+compatWorkerMain.toString()+")()"],{type:"text/javascript"})),
+      URL.createObjectURL(new Blob([js],{type:"text/javascript"})),URL.createObjectURL(new Blob([wasm],{type:"application/wasm"}))];
+    let w;
+    try{
+      w=new Worker(links[0]);
+      const converted=await new Promise((resolve,reject)=>{
+        const abort=()=>done(Error("Artwork cancelled"));
+        const timer=setTimeout(()=>done(Error("Converter timed out")),32000);
+        function done(error,result){
+          clearTimeout(timer);signal.removeEventListener("abort",abort);
+          if(error)reject(error);else resolve(result);
+        }
+        signal.addEventListener("abort",abort,{once:true});
+        w.onerror=()=>done(Error("Converter unavailable in this player"));
+        w.onmessage=({data})=>{
+          if(!(data.output instanceof ArrayBuffer))done(Error("Artwork conversion failed"));
+          else done(null,new Blob([data.output],{type:"video/webm"}));
+        };
+        if(signal.aborted){abort();return;}
+        w.postMessage({js:links[1],wasm:links[2],input:input.buffer},[input.buffer]);
+      });
+      if(signal.aborted)throw Error("Artwork cancelled");
+      if(compatCache.size>=3)compatCache.delete(compatCache.keys().next().value);
+      compatCache.set(url,converted);return converted;
+    }finally{
+      if(w)w.terminate();
+      links.forEach(link=>URL.revokeObjectURL(link));
+    }
+  }
+
+  function mountAlbumMotion(video,notify,convert=compatibleAppleArtwork){
     const resolvers={NopXx:resolveNopxx,M8TEC:resolveAppleMotion};
     const timeouts={NopXx:10500,M8TEC:18000};
     let profile="",quality=false,scanned=new Set(),activeProvider="",chosenToken="";
-    let sawFailure=false;
+    let sawFailure=false, nativeAppleURL="", blobURL="", triedCompat=false;
     const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
     let due=0,lastState="",lastTime=NaN,lastAdvance=0, playing=false, closed=false;
     function note(state){
@@ -619,18 +716,42 @@
       if(attempt){attempt.abort();attempt=null;}
       clearTimeout(timer);
       if(attached){video.pause();video.removeAttribute("src");video.load();}
+      if(blobURL){URL.revokeObjectURL(blobURL);blobURL="";}
     }
     function observe(){
       if(!source||!playing||video.readyState<2||video.error||video.mediaKeys)return;
       const t=video.currentTime;
       if(!Number.isFinite(t))return;
-      if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){lastAdvance=performance.now();video.hidden=false;note("ready");}
+      if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){lastAdvance=performance.now();video.hidden=false;note(blobURL?"compat-ready":"ready");}
       lastTime=t;
     }
     function failPlayback(){
       if(!source)return;
+      if(activeProvider==="M8TEC"&&nativeAppleURL&&!triedCompat){tryCompat(nativeAppleURL);return;}
       if(chosenToken)history.delete(chosenToken);
       sawFailure=true;detach();activeProvider="";note("waiting");
+    }
+    function tryCompat(url){
+      detach();triedCompat=true;
+      const controller=new AbortController(),version=epoch;
+      attempt=controller;note("converting");
+      const timeout=setTimeout(()=>controller.abort(),68000);
+      convert(url,controller.signal).then(blob=>{
+        if(version!==epoch||closed)return;
+        attempt=null;blobURL=URL.createObjectURL(blob);load(blobURL);
+      }).catch(()=>{
+        if(version!==epoch||closed)return;
+        attempt=null;sawFailure=true;note("compat-error");
+      }).finally(()=>clearTimeout(timeout));
+    }
+    function loadResolved(url){
+      if(activeProvider==="M8TEC"){
+        nativeAppleURL=url;
+        if(compatCache.has(url)||(typeof video.canPlayType==="function"&&video.canPlayType('video/mp4; codecs="avc1.64001f"')==="")){
+          tryCompat(url);return;
+        }
+      }
+      load(url);
     }
     function failed(){if(source&&video.error)failPlayback();}
     function play(){
@@ -662,14 +783,14 @@
       const route=options.join(",");
       if(next!==key||route!==profile||(quality!==light&&!source&&!attempt)){
         detach();key=next;profile=route;quality=light;
-        scanned.clear();sawFailure=false;activeProvider="";chosenToken="";due=0;
+        scanned.clear();sawFailure=false;activeProvider="";chosenToken="";nativeAppleURL="";triedCompat=false;due=0;
       }
       if(!route||!key){note("off");return;}
       if(!running){if(toggled&&source)video.pause();return;}
       if(source){if(toggled){lastAdvance=now;play();}else if(now-lastAdvance>5200)failPlayback();return;}
       if(attempt)return;
       const provider=options.find(name=>!scanned.has(name));
-      if(!provider){activeProvider="";note(sawFailure?"error":"none");return;}
+      if(!provider){if(triedCompat&&sawFailure){note("compat-error");return;}activeProvider="";note(sawFailure?"error":"none");return;}
       if(!due){due=now+1250;note("waiting");return;}
       if(now<due)return;
       scanned.add(provider);
@@ -678,7 +799,7 @@
       if(history.has(token)){
         const entry=history.get(token);
         if(Date.now()<entry.expires){
-          if(entry.url){chosenToken=token;load(entry.url);}
+          if(entry.url){chosenToken=token;loadResolved(entry.url);}
           return;
         }
         history.delete(token);
@@ -691,7 +812,7 @@
         attempt=null;clearTimeout(timer);
         if(history.size>=32)history.delete(history.keys().next().value);
         history.set(token,{url,expires:Date.now()+(url?30:5)*60000});
-        if(url){chosenToken=token;load(url);}
+        if(url){chosenToken=token;loadResolved(url);}
       }).catch(()=>{
         if(version!==epoch||closed)return;
         attempt=null;clearTimeout(timer);sawFailure=true;
@@ -1234,7 +1355,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1607,9 +1728,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     let nativeState="off", altState="off", localReady=false;
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
-      altState=state;showArt();
+      altState=state==="compat-ready"?"ready":state;showArt();
       const label=provider==="M8TEC"?"Apple Music":provider;
-      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,converting:"Preparing a compatible WebM on this PC…","compat-error":"Apple Music video could not play or convert · showing other artwork","compat-ready":"Animated album cover · Apple Music (WebM)",loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
     });
     const localModule=mountLocalArtwork($(".local-art"),(state,ready)=>{
       localReady=ready;showArt();
