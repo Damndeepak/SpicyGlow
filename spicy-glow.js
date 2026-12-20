@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.20
+// VERSION: 1.5.21
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -2136,19 +2136,20 @@ input[type=range] { cursor:pointer; min-width:0 }
         </section>
         <details class="settings-group"><summary>Export a clip</summary>
           <fieldset class="clip-range"><legend class="panel-sr">Clip export</legend>
+            <small class="clip-folder-name">Save to: default Downloads</small>
+            <footer><button type="button" class="clip-folder">Set up Downloads (once)</button></footer>
+            <small class="clip-folder-help">Choose Downloads once. Every finished clip saves there automatically.</small>
+            <footer><button type="button" class="clip-connect">Allow window capture</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
+            <small class="clip-sharing" role="status">Window not connected. Choose the Spotify window when asked.</small>
             <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
             <small class="clip-phone-note">Phone MP4 defaults to 1080p / 60 FPS. If capture cannot keep up, try 720p / 60 FPS or select 30 FPS in Export options.</small>
-            <small>Allow Spotify window capture once per sharing session. Press F for fullscreen, then capture your range. No Spotify audio is recorded.</small>
-            <footer><button type="button" class="clip-connect">Allow window capture</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
-            <small class="clip-sharing" role="status">Window not connected.</small>
             <footer><button type="button" class="clip-go">Capture Clip</button> <button class="clip-save" type="button" hidden>Save clip</button><a class="clip-download" aria-hidden="true" tabindex="-1" hidden></a></footer>
-            <small class="clip-folder-name">Save to: default Downloads</small>
             <details class="settings-sub"><summary>Export options</summary>
               <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
-              <footer><button type="button" class="clip-folder">Set save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
+              <footer><button type="button" class="clip-custom-folder">Change save folder</button><button type="button" class="clip-default-folder" hidden>Reset download location</button></footer>
             </details>
             <small class="clip-status" role="status"></small>
             <small class="clip-quality-note" hidden></small>
@@ -2268,7 +2269,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     const clipStatus=$(".clip-status"),clipDownload=$(".clip-download"),
       clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note"),
       clipSave=$(".clip-save");
-    let filePickerFailed=false;
+    let filePickerFailed=false,folderAccessLost=false;
+    const clipFolderSetup=$(".clip-folder"),clipFolderHelp=$(".clip-folder-help");
     const clipToast=$(".clip-saved-toast");
     const folderSettings=clipFolderPreference();
     const confirmedSave=(name,folder="")=>{
@@ -2292,9 +2294,13 @@ input[type=range] { cursor:pointer; min-width:0 }
       return job;
     };
     const updateFolder=()=>{
-      $(".clip-folder-name").textContent=saveFolder?"Save to: "+saveFolder.name:"Save to: default Downloads";
+      const canChoose=typeof window.showDirectoryPicker==="function";
+      $(".clip-folder-name").textContent=saveFolder&&!folderAccessLost?"Save to: "+saveFolder.name:"Save to: default Downloads";
       $(".clip-default-folder").hidden=!saveFolder;
-      $(".clip-folder").hidden=typeof window.showDirectoryPicker!=="function";
+      $(".clip-custom-folder").hidden=!canChoose;
+      clipFolderSetup.hidden=!canChoose||!!saveFolder&&!folderAccessLost;
+      clipFolderHelp.hidden=clipFolderSetup.hidden;
+      clipFolderHelp.textContent=folderAccessLost?"Choose Downloads again to restore automatic saving.":"Choose Downloads once for automatic saving and a Saved confirmation.";
     };
     updateFolder();
     folderSettings.get().then(handle=>{if(!folderGeneration&&handle){saveFolder=handle;updateFolder();}}).catch(()=>{});
@@ -2316,16 +2322,17 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       try{
         const dir=await window.showDirectoryPicker({id:"spicyglow-clips",mode:"readwrite",startIn:"downloads"});
-        folderGeneration++;saveFolder=dir;updateFolder();
+        folderGeneration++;saveFolder=dir;folderAccessLost=false;updateFolder();
         folderSettings.set(dir).catch(()=>{});
         const blob=clipBlob,name=clipDownload.download;
         if(!blob){clipStatus.textContent="Future clips will save directly to "+dir.name+" while access is granted.";return;}
         try{await saveClipToFolder(dir,name,blob,false);}
-        catch(error){clipStatus.textContent="Could not save to "+dir.name+" ("+(error?.name||"write error")+"). "+"Click Save clip to retry.";}
+        catch(error){folderAccessLost=true;updateFolder();clipStatus.textContent="Could not save to "+dir.name+". Click Save clip to retry.";}
       }catch(error){if(error?.name!=="AbortError")clipStatus.textContent="Could not open the folder picker. Normal downloads are still available.";}
     };
-    listen($(".clip-folder"),"click",chooseClipFolder);
-    listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;updateFolder();folderSettings.set(null).catch(()=>{});});
+    listen(clipFolderSetup,"click",chooseClipFolder);
+    listen($(".clip-custom-folder"),"click",chooseClipFolder);
+    listen($(".clip-default-folder"),"click",()=>{folderGeneration++;saveFolder=null;folderAccessLost=false;updateFolder();folderSettings.set(null).catch(()=>{});});
     const currentID=()=>P.data?.item?.uri||"";
     function clearClip(){
       clipPreview.pause();clipPreview.removeAttribute("src");clipPreview.hidden=true;
@@ -2358,10 +2365,11 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(chosen){
           try{
             await saveClipToFolder(chosen,name,blob,true);
+            if(chosen===saveFolder){folderAccessLost=false;updateFolder();}
             return;
-          }catch{}
+          }catch{if(chosen===saveFolder){folderAccessLost=true;updateFolder();}}
         }
-        requestClipDownload(chosen?"Folder access unavailable. ":"");
+        requestClipDownload(chosen?"Could not autosave. ":"");
       }
     });
     function requestClipDownload(prefix=""){

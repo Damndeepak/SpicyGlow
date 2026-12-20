@@ -58,6 +58,7 @@ test("permission-based Downloads write, then fallback on lost permission without
   await app.click(".clip-folder");
   assert.equal(app.options.dir.startIn,"downloads");
   assert.equal(app.getHandle().name,"Downloads");
+  assert.equal(app.selector(".clip-folder").hidden,true);
   await app.exportClip();
   assert.equal(app.writes[0].kind,"direct");
   assert.equal(app.writes[0].payload,app.blob);
@@ -65,6 +66,7 @@ test("permission-based Downloads write, then fallback on lost permission without
   app.setPermission("denied");
   await app.exportClip();
   assert.equal(app.downloads.length,1);
+  assert.equal(app.selector(".clip-folder").hidden,false);
   const url=app.selector(".clip-download").href;
   await app.click(".clip-go");
   assert.equal(app.selector(".clip-status").textContent,"Test capture failed");
