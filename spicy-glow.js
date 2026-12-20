@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.13
+// VERSION: 1.5.14
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -192,7 +192,8 @@
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
   }
   function canvasFraming(mode,extra,x,y) {
-    if(!["fill","fit","trim","full"].includes(mode))mode="fill";
+    if(!["fill","fit","trim","full","top"].includes(mode))mode="fill";
+    if(mode==="top")return {mode,zoom:1,x:50,y:0,panX:0,panY:0};
     if(mode==="fit"||mode==="full")return {mode,zoom:1,x:50,y:50,panX:0,panY:0};
     const zoom=((mode==="trim"?128:100)+clamp(Number.isFinite(extra)?extra:0,0,100))/100;
     x=clamp(Number.isFinite(x)?x:50,0,100);y=clamp(Number.isFinite(y)?y:50,0,100);
@@ -1626,7 +1627,7 @@
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"fill", canvasZoom:0, canvasX:50, canvasY:24, canvasFramingV2:true, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
@@ -1638,6 +1639,11 @@
       opts.canvasFrame=defaults.canvasFrame;opts.canvasY=defaults.canvasY;
     }
     opts.canvasFramingV2=true;
+    if (!saved?.canvasFramingV3 && saved?.canvasFrame==="fill" &&
+        (saved.canvasZoom??0)===0 && (saved.canvasX??50)===50 && (saved.canvasY??24)===24) {
+      opts.canvasFrame="top";opts.canvasY=0;
+    }
+    opts.canvasFramingV3=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
   if(!["original","mono"].includes(opts.theme))opts.theme="original";
@@ -1645,7 +1651,7 @@
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   if (!["spotify","photo"].includes(opts.artSource)) opts.artSource="spotify";
-  if(!["fill","fit","trim","full"].includes(opts.canvasFrame))opts.canvasFrame="fill";
+  if(!["fill","fit","trim","full","top"].includes(opts.canvasFrame))opts.canvasFrame="top";
   for(const key of ["canvasZoom","canvasX","canvasY"])opts[key]=clamp(Number.isFinite(opts[key])?opts[key]:defaults[key],0,100);
   if(!["art","ice","custom","mix"].includes(opts.bezelAccent))opts.bezelAccent="art";
   if(!["normal","strong","ultra"].includes(opts.neon))opts.neon="normal";
@@ -1704,13 +1710,17 @@ input[type=range] { cursor:pointer; min-width:0 }
 }
 .stage[data-canvas-frame="fit"] .cover-video.canvas-visual,
 .stage[data-canvas-frame="full"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
+.stage[data-canvas-frame="top"] .wall :is(.art,.cover-video.canvas-visual) {
+  inset:0 0 auto; width:100%; height:auto; object-fit:contain; object-position:top center; transform:none
+}
+.stage[data-canvas-frame="top"] .wall,
 .stage[data-canvas-frame="full"] .wall.playing-cover {
   background:#182634;
   background:linear-gradient(120deg,color-mix(in srgb,var(--album-fill,#607c9b) 42%,#111520),
     color-mix(in srgb,var(--album-fill,#607c9b) 66%,#101522) 48%,
     color-mix(in srgb,var(--album-fill,#607c9b) 44%,#10131d));
 }
-.stage[data-canvas-frame="full"] .wall.playing-cover .shade {background:transparent}
+.stage:is([data-canvas-frame="full"],[data-canvas-frame="top"]) .wall.playing-cover .shade {background:transparent}
 .wall.playing-cover .art { visibility:hidden }
 .art {
   object-fit:cover; object-position:center;
@@ -1983,7 +1993,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
           <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
-          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="full">Full Video + Colour Fill</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
+          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="top">Keep Top · crop bottom</option><option value="fill">Fill Screen</option><option value="full">Full Video + Colour Fill</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
           <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
@@ -2559,7 +2569,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         $(".canvas-zoom-value").textContent=Math.round(frame.zoom*100)+"%";
         $(".canvas-frame-control").hidden=opts.artSource==="photo";
         $(".m8-settings").hidden=opts.artSource==="photo";
-        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit"||frame.mode==="full";
+        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit"||frame.mode==="full"||frame.mode==="top";
       }
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
