@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {clipTime,clipBounds,clipRegion,clipMimeOptions}=require("../spicy-glow.js");
+const {clipTime,clipBounds,clipRegion,clipCleanRegion,clipMimeOptions}=require("../spicy-glow.js");
 test("clip time parses both seconds and m:ss with milliseconds",()=>{
   assert.equal(clipTime("1:04.125"),64125);
   assert.equal(clipTime("32.5"),32500);
@@ -61,4 +61,16 @@ test("VP9 is preferred only when recording is reported smooth and efficient",asy
  const slow={encodingInfo:async()=>({supported:true,smooth:true,powerEfficient:false})};
  assert.equal((await chooseClipCodec(list,1080,1920,30,24000000,fast))[0],list[1]);
  assert.deepEqual(await chooseClipCodec(list,1080,1920,30,24000000,slow),list);
+});
+
+test("portrait and landscape inset the crop without stretching or touching any edge", () => {
+  for(const [region,w,h] of [[[656.25,0,607.5,1080],1080,1920],[[0,0,1536,864],1920,1080],[[241.4,2.7,468.2,834],720,1280]]){
+    const [sx,sy,sw,sh]=clipCleanRegion(region,w,h);
+    const [x,y,cw,ch]=region;
+    assert.ok(sx>=x+1.99999 && sy>=y+1.99999);
+    assert.ok(sx+sw<=x+cw-1.99999 && sy+sh<=y+ch-1.99999);
+    assert.ok(Math.abs(sw/sh-w/h)<1e-8);
+    assert.ok(Math.abs(sx+sw/2-(x+cw/2))<1e-8);
+    assert.ok(Math.abs(sy+sh/2-(y+ch/2))<1e-8);
+  }
 });
