@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.7
+// VERSION: 1.5.8
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -549,11 +549,28 @@
     if(!variant.ok)throw Error("Artwork video variant unavailable");
     return singlePublicArtworkMedia(await variant.text(),chosen);
   }
-  function mountM8tec(video,notify){
+  async function resolveNopxx(artist,album,light,signal,fetcher=fetch) {
+    const address=new URL("http://127.0.0.1:47631/artwork");
+    address.searchParams.set("artist",artist);address.searchParams.set("album",album);
+    address.searchParams.set("light",light?"1":"0");
+    const res=await fetcher(address.href,{signal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!res.ok)throw Error("NopXx helper unavailable");
+    const raw=await res.text();
+    const url=raw.length<=1024?appleArtworkURL(JSON.parse(raw).url,"mp4"):"";
+    const resolution=url.match(/_(\d{3})x\1-\.mp4$/)?.[1];
+    return (light?[360,408,456,486]:[360,408,456,486,768]).includes(Number(resolution))?url:"";
+  }
+  function mountAlbumMotion(video,notify){
+    const resolvers={NopXx:resolveNopxx,M8TEC:resolveM8tec};
+    const timeouts={NopXx:10500,M8TEC:5000};
+    let profile="",quality=false,scanned=new Set(),activeProvider="",chosenToken="";
+    let sawFailure=false;
     const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
     let due=0,lastState="",lastTime=NaN, playing=false, closed=false;
     function note(state){
-      if(state!==lastState){lastState=state;notify(state);}
+      const provider=activeProvider||"";
+      const label=state+":"+provider;
+      if(label!==lastState){lastState=label;notify(state,provider);}
     }
     function detach(){
       const attached=!!source;
@@ -569,13 +586,16 @@
       if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){video.hidden=false;note("ready");}
       lastTime=t;
     }
-    function failed(){
-      if(source&&video.error){detach();note("error");}
+    function failPlayback(){
+      if(!source)return;
+      if(chosenToken)history.delete(chosenToken);
+      sawFailure=true;detach();activeProvider="";note("waiting");
     }
+    function failed(){if(source&&video.error)failPlayback();}
     function play(){
       const version=epoch;
       Promise.resolve(video.play()).catch(()=>{
-        if(version===epoch&&playing){detach();note("error");}
+        if(version===epoch&&playing)failPlayback();
       });
     }
     function load(url){
@@ -584,12 +604,12 @@
       clearTimeout(timer);
       const version=epoch;
       timer=setTimeout(()=>{
-        if(version===epoch&&playing&&video.hidden){detach();note("error");}
+        if(version===epoch&&playing&&video.hidden)failPlayback();
       },4500);
     }
     video.addEventListener("timeupdate",observe);
     video.addEventListener("error",failed);
-    function step(item,running,eligible,light,now){
+    function step(item,running,eligible,light,now,nopxx,m8){
       if(closed)return;
       const toggled=playing!==running;
       playing=running;
@@ -597,31 +617,43 @@
       const album=String(meta.album_title||"").trim().slice(0,240);
       const artist=String(meta.album_artist_name||meta.artist_name||"").trim().slice(0,180);
       const next=spotifyTrackUri.test(item?.uri||"")&&artist&&album?artIdentity(artist)+"\n"+artIdentity(album):"";
-      if(next!==key){detach();key=next;sent="";due=0;}
-      if(!eligible||!key){if(source||attempt)detach();sent="";due=0;note("off");return;}
+      const options=eligible?[...(nopxx?["NopXx"]:[]),...(m8?["M8TEC"]:[])]:[];
+      const route=options.join(",");
+      if(next!==key||route!==profile||(quality!==light&&!source&&!attempt)){
+        detach();key=next;profile=route;quality=light;
+        scanned.clear();sawFailure=false;activeProvider="";chosenToken="";due=0;
+      }
+      if(!route||!key){note("off");return;}
       if(!running){if(toggled&&source)video.pause();return;}
       if(source){if(toggled)play();return;}
-      if(attempt||sent===key)return;
+      if(attempt)return;
+      const provider=options.find(name=>!scanned.has(name));
+      if(!provider){activeProvider="";note(sawFailure?"error":"none");return;}
       if(!due){due=now+1250;note("waiting");return;}
       if(now<due)return;
-      sent=key;
-      if(history.has(key)){
-        const remembered=history.get(key);
-        if(remembered)load(remembered);else note("none");
-        return;
+      scanned.add(provider);
+      activeProvider=provider;
+      const token=JSON.stringify([provider,key,quality]);
+      if(history.has(token)){
+        const entry=history.get(token);
+        if(Date.now()<entry.expires){
+          if(entry.url){chosenToken=token;load(entry.url);}
+          return;
+        }
+        history.delete(token);
       }
-      const controller=new AbortController(), version=epoch, wanted=key;
+      const controller=new AbortController(),version=epoch;
       attempt=controller;note("search");
-      timer=setTimeout(()=>controller.abort(),5000);
-      resolveM8tec(artist,album,light,controller.signal).then(url=>{
-        if(version!==epoch||closed||key!==wanted)return;
+      timer=setTimeout(()=>controller.abort(),timeouts[provider]);
+      resolvers[provider](artist,album,quality,controller.signal).then(url=>{
+        if(version!==epoch||closed)return;
         attempt=null;clearTimeout(timer);
         if(history.size>=32)history.delete(history.keys().next().value);
-        history.set(wanted,url);
-        if(url)load(url);else note("none");
+        history.set(token,{url,expires:Date.now()+(url?30:5)*60000});
+        if(url){chosenToken=token;load(url);}
       }).catch(()=>{
         if(version!==epoch||closed)return;
-        attempt=null;clearTimeout(timer);note("error");
+        attempt=null;clearTimeout(timer);sawFailure=true;
       });
     }
     return{step,close(){
@@ -1048,14 +1080,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, mountM8tec };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, mountAlbumMotion };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, canvasFrame:"trim", canvasZoom:0, canvasX:50, canvasY:41, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"trim", canvasZoom:0, canvasX:50, canvasY:41, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
@@ -1389,7 +1421,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
-        <fieldset class="m8-settings">${check("m8Fallback","M8TEC album art fallback")}<small>When Spotify has no usable Canvas, sends album and artist names to M8TEC to look for an exact animated cover.</small><small class="m8-status" role="status"></small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","M8TEC album art fallback")}<small>When Spotify has no usable Canvas, sends album and artist names to M8TEC to look for an exact animated cover.</small>${check("nopxxFallback","NopXx album art fallback")}<small>Requires the local NopXx helper. Sends only artist and album names to NopXx. When both providers are on, NopXx is tried first after Spotify Canvas.</small><small class="m8-status" role="status"></small></fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
@@ -1413,9 +1445,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off";
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready");
-    const m8Module=mountM8tec($(".m8-art"),state=>{
+    const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
       altState=state;showArt();
-      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:"Checking M8TEC for this album…",loading:"Loading animated album cover…",ready:"Animated album cover · M8TEC",none:"M8TEC: no exact animated cover for this album",error:"M8TEC artwork unavailable in this player"})[state]||"";
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${provider} for this album…`,loading:`Loading animated album cover · ${provider}`,ready:`Animated album cover · ${provider}`,none:"No exact animated cover for this album",error:"Animated artwork unavailable. If NopXx is on, check that its local helper is running."})[state]||"";
     });
     const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
     const coverModule=coverPreview || mountNativeCanvas($(".canvas-mirror"),state=>{
@@ -1779,7 +1811,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
       const item=P.data?.item, run=playing(), allow=opts.artSource==="spotify"&&motion()&&!document.hidden, now=performance.now();
       coverModule.step(item?.uri||"",run,allow,now);
-      m8Module.step(item,run,allow&&opts.m8Fallback&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now);
+      m8Module.step(item,run,allow&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now,opts.nopxxFallback,opts.m8Fallback);
     }
     function scheduleFrame() {
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
@@ -1875,7 +1907,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         renderLyrics(msNow());
       }
       if (!motion()) for (const a of animations) a.cancel();
-      if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback") videoStep();
+      if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback" || key==="nopxxFallback") videoStep();
       if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
       if(!key||["reduce","renderMode","theme","neon","neonEnabled","glow","bezelAccent","neonPair","neonA","neonB"].includes(key)){bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);wakeFrame();}
     }
