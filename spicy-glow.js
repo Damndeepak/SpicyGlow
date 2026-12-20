@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.3
+// VERSION: 1.5.4
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -272,77 +272,111 @@
     ] };
   }
 
-  // Reuse only a Canvas already loaded by the native Spotify Now Playing view.
-  // No private player API, tokens, downloads, scraping a catalog, or Apple fallback.
+  // Display frames Spotify is already presenting in its Canvas component.
+  // No media URL is fetched, shared, logged, exported, read back, or saved.
+  const canvasRoot = '[data-testid="canvas-renderer"], [data-testid="canvas-container"], .canvasVideoContainerNPV, [class*="canvasVideoContainerNPV"]';
   const nativeCanvasSelector = [
-    '[data-testid="NPV_Panel_OpenDiv"] [data-testid="canvas-renderer"] video',
-    '[data-testid="NPV_Panel_OpenDiv"] video[data-testid="canvas-renderer"]',
-    '[data-testid="NPV_Panel_OpenDiv"] .canvasVideoContainerNPV video',
-    '.Root__right-sidebar [data-testid="canvas-renderer"] video',
-    '.Root__right-sidebar video[data-testid="canvas-renderer"]',
-    '.Root__right-sidebar .canvasVideoContainerNPV video'
+    'video[data-testid="canvas-renderer"]', 'video[data-testid="canvas-container"]',
+    'video.canvasVideoContainerNPV', '[data-testid="canvas-renderer"] video',
+    '[data-testid="canvas-container"] video', '[class*="canvasVideoContainerNPV"] video',
+    '[data-testid="NPV_Panel_OpenDiv"] video', '.Root__right-sidebar video',
+    'aside[aria-label="Now playing view" i] video'
   ].join(",");
   const spotifyTrackUri = /^spotify:track:[a-z0-9]{22}$/i;
-  function publicCanvasSource(value) {
-    if(typeof value!=="string"||value!==value.trim())return "";
-    return /^https:\/\/canvaz\.scdn\.co\/upload\/(?:artist|licensor)\/[a-z0-9]+\/video\/[a-z0-9-]+\.cnvs\.mp4$/i.test(value)?value:"";
+  function looksLikeSpotifyCanvas(value) {
+    try {
+      const u=new URL(value);
+      return u.origin==="https://canvaz.scdn.co"&&!u.username&&!u.password&&/\.cnvs\.mp4$/i.test(u.pathname);
+    } catch {return false;}
   }
   function findNativeCanvas(doc, uri) {
     if(!spotifyTrackUri.test(uri))return null;
     for(const native of doc.querySelectorAll(nativeCanvasSelector)){
-      if(!native.isConnected||!native.loop||native.readyState<2||native.error||native.mediaKeys)continue;
-      const url=publicCanvasSource(native.currentSrc);
-      if(!url)continue;
-      const marked=native.closest("[data-track-uri]")?.getAttribute("data-track-uri");
-      if(marked&&marked!==uri)continue;
-      return {url,verified:marked===uri};
+      if(!native.isConnected||native.readyState<2||native.error||native.mediaKeys||
+        !native.videoWidth||!native.videoHeight)continue;
+      const media=native.currentSrc||native.srcObject;
+      if(!media)continue;
+      const explicit=!!native.closest(canvasRoot);
+      // Generic Now Playing video is ignored unless its source identifies Canvas,
+      // so full music videos cannot accidentally become the lyric background.
+      if(!looksLikeSpotifyCanvas(media) && (!explicit || !(native.duration>0 && native.duration<=14)))continue;
+      const marker=native.closest("[data-track-uri]")?.getAttribute("data-track-uri");
+      if(marker&&marker!==uri)continue;
+      if(native.closest('[data-testid="music-video"], [data-testid="music-video-player"]'))continue;
+      return {surface:native,media,verified:marker===uri};
     }
     return null;
   }
-  function mountNativeCanvas(video, onState, doc) {
-    let track="", observed="", previous="", candidateAt=0, activeUrl="", failed="", state="", attempting=false, revision=0, closed=false;
-    function note(next){
-      if(state!==next){state=next;onState(next);}
+  function mountNativeCanvas(mirror,onState,doc,getTrack){
+    const ctx=mirror.getContext("2d",{alpha:false});
+    let track="", observed=null, previous=null, selected=null, rejected=null;
+    let candidateAt=0, state="", pending=null, revision=0, lastDraw=-Infinity, lastFrame=NaN;
+    let enabled=false, playing=false, closed=false;
+    const same=(a,b)=>!!(a&&b&&a.surface===b.surface&&a.media===b.media);
+    function note(next){if(state!==next){state=next;onState(next);}}
+    function stop(){
+      if(pending!==null&&selected){
+        if(selected.surface.cancelVideoFrameCallback)selected.surface.cancelVideoFrameCallback(pending);
+        else doc.defaultView.cancelAnimationFrame(pending);
+      }
+      pending=null;
     }
-    function clear() {
-      if(activeUrl){revision++;video.pause();video.removeAttribute("src");video.load();}
-      activeUrl="";attempting=false;video.hidden=true;
+    function clear(){
+      stop();++revision;selected=null;mirror.hidden=true;lastDraw=-Infinity;lastFrame=NaN;
+      // Drop the displayed frame when switching tracks; never retain an old cover.
+      if(mirror.width!==1||mirror.height!==1){mirror.width=1;mirror.height=1;}
     }
-    function ready(){
-      if(!closed&&activeUrl&&video.currentSrc===activeUrl&&video.readyState>=2&&!video.error){
-        video.hidden=false;note("ready");
+    function draw(now,time){
+      if(!selected||!ctx||closed||!enabled||doc.hidden||getTrack()!==track)return;
+      const n=selected.surface;
+      if(!n.isConnected||n.mediaKeys||n.readyState<2||n.error||
+        (n.currentSrc||n.srcObject)!==selected.media) {
+        clear();note("unavailable");return;
+      }
+      if(!mirror.hidden&&(time===lastFrame||now-lastDraw<31))return;
+      const scale=Math.min(1,720/Math.max(n.videoWidth,n.videoHeight));
+      const w=Math.max(1,Math.round(n.videoWidth*scale)),h=Math.max(1,Math.round(n.videoHeight*scale));
+      try{
+        if(mirror.width!==w||mirror.height!==h){mirror.width=w;mirror.height=h;}
+        ctx.drawImage(n,0,0,w,h);
+        lastDraw=now;lastFrame=time;mirror.hidden=false;note("ready");
+      }catch{
+        // Protected or unavailable video stays in Spotify, never work around it.
+        rejected=selected;clear();note("unavailable");
       }
     }
-    function error(){
-      if(!closed&&activeUrl&&video.error&&video.currentSrc===activeUrl){
-        failed=activeUrl;clear();note("unavailable");
-      }
+    function schedule(){
+      if(!selected||pending!==null||!playing||!enabled||doc.hidden||closed)return;
+      const n=selected.surface, version=revision;
+      const next=(now,meta)=>{
+        if(version!==revision||closed)return;
+        pending=null;draw(now,meta?.mediaTime??n.currentTime);
+        if(selected&&getTrack()===track)schedule();
+      };
+      pending=n.requestVideoFrameCallback?n.requestVideoFrameCallback(next):doc.defaultView.requestAnimationFrame(next);
     }
-    video.addEventListener("loadeddata",ready);
-    video.addEventListener("error",error);
-    function step(uri,isPlaying,enabled,now) {
+    function step(uri,isPlaying,on,now){
       if(closed)return;
       if(uri!==track){
-        previous=activeUrl||observed||previous; observed=""; failed=""; track=uri; clear();
+        previous=selected||observed||previous; observed=null;rejected=null;track=uri;clear();
       }
-      if(!enabled){clear();observed="";note("off");return;}
+      enabled=on;playing=isPlaying;
+      if(!on){clear();observed=null;note("off");return;}
+      if(!ctx){note("unavailable");return;}
       const match=findNativeCanvas(doc,uri);
-      const url=match&&(!previous||match.url!==previous||match.verified)?match.url:"";
-      if(!url||url===failed){clear();observed="";note("unavailable");return;}
-      if(observed!==url){observed=url;candidateAt=now; clear();}
-      if(activeUrl!==url){
-        if(now-candidateAt<250){note("loading");return;}
-        activeUrl=url;video.muted=true;video.src=url;note("loading");
+      if(!match||same(match,rejected)||(same(match,previous)&&!match.verified)){
+        if(selected)clear(); observed=null;note("unavailable");return;
       }
-      if(!isPlaying||doc.hidden){video.pause();return;}
-      if(video.paused&&!attempting){
-        const request=revision;attempting=true;
-        Promise.resolve(video.play()).catch(()=>{}).finally(()=>{if(request===revision)attempting=false;});
+      if(!same(match,observed)){if(selected)clear();observed=match;candidateAt=now;}
+      if(!selected){
+        if(now-candidateAt<220){note("loading");return;}
+        selected=match;draw(now,match.surface.currentTime);
       }
+      if(playing)schedule();
+      else stop();
     }
-    return { step,close(){closed=true;clear();video.removeEventListener("loadeddata",ready);video.removeEventListener("error",error);} };
+    return {step,close(){closed=true;clear();}};
   }
-
 
   // Keep the compositor work to the four edge strips. The interior stays transparent;
   // phase, asymmetric bloom and angular perimeter geometry match the old conic sweep.
@@ -763,7 +797,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, v11EdgeRails, v11RailVertices, bezelInterval, publicCanvasSource, findNativeCanvas, mountNativeCanvas };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, mountNativeCanvas };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1043,7 +1077,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video local canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -1113,13 +1147,13 @@ input[type=range] { cursor:pointer; min-width:0 }
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
     const thread=$(".conversation"), bezel=makeV11Bezel($(".v11-bezel"),S,opts);
-    const coverVideo=$(".cover-video"), coverStatus=$(".cover-status");
+    const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status");
     const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
-    const coverModule=coverPreview || mountNativeCanvas(coverVideo,state=>{
+    const coverModule=coverPreview || mountNativeCanvas($(".canvas-mirror"),state=>{
       wall.classList.toggle("playing-cover",state==="ready");
-      coverStatus.textContent=({unavailable:"No Spotify Canvas loaded · showing artwork",loading:"Loading Spotify Canvas…",
+      coverStatus.textContent=({unavailable:"Can’t see a playing Canvas in Spotify’s Now Playing panel · showing artwork",loading:"Connecting to Spotify Canvas…",
         ready:"Spotify Canvas",off:"Showing original artwork"})[state];
-    },document);
+    },document,()=>P.data?.item?.uri||"");
     coverVideo.classList.toggle("local",!coverPreview);
     const previouslyFocused = document.activeElement;
     document.body.appendChild(host);
