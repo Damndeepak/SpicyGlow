@@ -165,3 +165,27 @@ test("neon only accepts valid colours and has three independent two-colour prese
   assert.deepEqual(neonColors({accent:"custom",neonA:"red"}),["#805bff"]);
   assert.deepEqual(neonColors({accent:"art"},"#de0099"),["#de0099"]);
 });
+
+test("Auto switches to Light only after sustained drops and recovers slowly", () => {
+  const {renderSample}=require("../spicy-glow.js");
+  const state={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
+  const play=(ms,count)=>{for(let i=0;i<count;i++)renderSample(state,ms)};
+  play(1000/60,180);
+  assert.equal(state.light,false);
+  renderSample(state,1350);
+  play(1000/30,35);
+  assert.equal(state.light,false);
+  play(1000/30,43);
+  assert.equal(state.light,true);
+  play(1000/60,220);
+  assert.equal(state.light,true);
+  play(1000/60,350);
+  assert.equal(state.light,false);
+});
+
+test("Auto tolerates a 50 Hz screen and ignores isolated wake gaps", () => {
+  const {renderSample}=require("../spicy-glow.js");
+  const state={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
+  for(let i=0;i<180;i++)renderSample(state,i%70===0?2000:20);
+  assert.equal(state.light,false);
+});
