@@ -149,9 +149,19 @@ test("lyric width grows with its saved value and clamps at both ends", () => {
   assert.ok(lyricWidths(130).room>lyricWidths(110).room);
 });
 
-test("glow backing store retains aspect ratio and is capped independently of screen DPI", () => {
-  const {glowSize}=require("../spicy-glow.js");
-  assert.deepEqual(glowSize(1920,1080,2),[720,405]);
-  assert.deepEqual(glowSize(1080,1920,2),[242,430]);
-  assert.deepEqual(glowSize(320,180,1),[320,180]);
+test("neon supports track-fit and independent sweep speeds", () => {
+  const {neonPeriod}=require("../spicy-glow.js");
+  assert.equal(neonPeriod("normal",240000),20000);
+  assert.equal(neonPeriod("strong",240000),neonPeriod("strong",1000));
+  assert.ok(neonPeriod("ultra",240000)<neonPeriod("strong",240000));
+});
+
+test("neon only accepts valid colours and has three independent two-colour presets", () => {
+  const {neonColors,boxOptions}=require("../spicy-glow.js");
+  assert.deepEqual(boxOptions,["bubble","slide","glass","pop"]);
+  assert.deepEqual(neonColors({accent:"mix",neonPair:"custom",neonA:"#123456",neonB:"#ABCDEF"}),["#123456","#abcdef"]);
+  assert.deepEqual(neonColors({accent:"mix",neonPair:"candy"}),["#ff53bf","#52cdff"]);
+  assert.equal(new Set(["aurora","candy","sunset"].map(neonPair=>neonColors({accent:"mix",neonPair}).join("/"))).size,3);
+  assert.deepEqual(neonColors({accent:"custom",neonA:"red"}),["#805bff"]);
+  assert.deepEqual(neonColors({accent:"art"},"#de0099"),["#de0099"]);
 });
