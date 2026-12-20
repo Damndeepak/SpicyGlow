@@ -344,14 +344,112 @@
   }
 
 
+  // Keep the compositor work to the four edge strips. The interior stays transparent;
+  // phase, asymmetric bloom and angular perimeter geometry match the old conic sweep.
+  function v11EdgeRails(w,h) {
+    const e=Math.min(86,Math.floor(Math.min(w,h)/2));
+    return [[0,0,w,e],[0,h-e,w,e],[0,e,e,h-2*e],[w-e,e,e,h-2*e]];
+  }
+  function v11RailVertices(w,h) {
+    const vertices=[];
+    for(const [x,y,dx,dy] of v11EdgeRails(w,h)) {
+      const l=2*x/w-1, r=2*(x+dx)/w-1, t=1-2*y/h, b=1-2*(y+dy)/h;
+      vertices.push(l,t,l,b,r,t,r,t,l,b,r,b);
+    }
+    return new Float32Array(vertices);
+  }
+  function makeV11GL(canvas) {
+    let gl, program, vertices, vs, fs;
+    const dispose=()=>{ if(!gl)return; if(vertices)gl.deleteBuffer(vertices);if(program)gl.deleteProgram(program); if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs); };
+    try {
+      gl=canvas.getContext("webgl",{alpha:true,antialias:false,depth:false,stencil:false,
+        premultipliedAlpha:true,preserveDrawingBuffer:false,failIfMajorPerformanceCaveat:true});
+      if(!gl)return null;
+      const compile=(kind,source)=>{
+        const shader=gl.createShader(kind);
+        if(!shader)throw Error("No shader available");
+        gl.shaderSource(shader,source);gl.compileShader(shader);
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);throw Error("Canvas shader unavailable");}
+        return shader;
+      };
+      vs=compile(gl.VERTEX_SHADER,"attribute vec2 point; varying vec2 xy; void main(){ xy=(point*vec2(1.,-1.)+1.)*.5; gl_Position=vec4(point,0.,1.); }");
+      fs=compile(gl.FRAGMENT_SHADER,[
+        "precision highp float; varying vec2 xy; uniform vec2 size; uniform float phase; uniform float gain; uniform vec3 colour;",
+        "void main(){ vec2 p=xy*size; vec2 halfSize=size*.5; vec2 direction=p-halfSize;",
+        "vec2 ratio=halfSize/max(vec2(.00001),abs(direction)); vec2 edge=halfSize+direction*min(ratio.x,ratio.y);",
+        "float distance=ratio.x<=ratio.y ? (direction.x>=0. ? size.x+edge.y : 2.*size.x+2.*size.y-edge.y) : (direction.y>=0. ? 2.*size.x+size.y-edge.x : edge.x);",
+        "float d=fract(distance/(2.*(size.x+size.y))-phase+.5)-.5; float s=d/(d<0.?.215:.113);",
+        "float intensity=exp(-.5*s*s)*smoothstep(0.,.115,.5-abs(d));",
+        "float a=clamp(gain*intensity,0.,.97); gl_FragColor=vec4(colour*a,a); }"
+      ].join("\n"));
+      program=gl.createProgram(); if(!program)throw Error("No program available");
+      gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error("Canvas shader link failed");
+      vertices=gl.createBuffer();if(!vertices)throw Error("No buffer available");
+      gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
+      const a=gl.getAttribLocation(program,"point");
+      if(a<0)throw Error("Canvas geometry unavailable");
+      gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+      const u=n=>gl.getUniformLocation(program,n), size=u("size"),phase=u("phase"),gain=u("gain"),colour=u("colour");
+      return {
+        resize(w,h,dpr) {
+          canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));
+          gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
+          gl.bufferData(gl.ARRAY_BUFFER,v11RailVertices(w,h),gl.STATIC_DRAW);gl.uniform2f(size,w,h);
+        },
+        paint(x,power,r,g,b) {
+          gl.uniform1f(phase,x);gl.uniform1f(gain,power);gl.uniform3f(colour,r,g,b);
+          gl.drawArrays(gl.TRIANGLES,0,24);
+        },
+        close:dispose
+      };
+    } catch {dispose();return null;}
+  }
+
+  // Host APIs can report coarse ticks, unchanged positions and occasionally a
+  // delayed pause. Interpolate locally, correcting gently unless the playhead
+  // actually jumps, so the bezel doesn't snap at 120 Hz between reports.
+  function makeMotionPlayhead() {
+    let anchor=0, at=NaN, running=false, correction=0, shown=0;
+    const estimate=now=>anchor+(running?Math.max(0,now-at)*(1+correction):0);
+    return {
+      sample(raw,now,live,force=false) {
+        raw=Number.isFinite(raw)?Math.max(0,raw):0;
+        const predicted=Number.isFinite(at)?estimate(now):raw, error=raw-predicted;
+        if(force||!Number.isFinite(at)||now<at||running!==live||!live||Math.abs(error)>180) {
+          anchor=shown=raw;correction=0;
+        } else {
+          anchor=predicted;
+          correction=Math.max(-.12,Math.min(.12,error/600));
+        }
+        at=now;running=live;
+      },
+      read(now,duration=Infinity) {
+        const predicted=Number.isFinite(at)?estimate(now):0;
+        shown=Math.min(duration>0?duration:Infinity,Math.max(shown,predicted,0));
+        return shown;
+      }
+    };
+  }
+
+  function bezelInterval(gpu,light) {
+    return gpu ? (light?1000/60:0) : (light?1000/24:1000/30);
+  }
+
   // V11's edge renderer, isolated from its old fullscreen hooks and other effects.
   function makeV11Bezel(canvas, S, opts) {
-    const ctx=canvas.getContext("2d",{alpha:true});
+    const gpuCanvas=canvas.cloneNode?.(false), gpu=gpuCanvas&&makeV11GL(gpuCanvas);
+    let gpuLive=!!gpu, surface=canvas, ctx=null;
+    if(gpuLive){surface=gpuCanvas;canvas.replaceWith(surface);}
+    else ctx=canvas.getContext("2d",{alpha:true});
+    surface.dataset.renderer=gpuLive?"webgl":"2d";
     const cache=new Map(), palettes=new Map();
     const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mod=(x,y)=>(x%y+y)%y;
     let path, stamp=0, w0=0, h0=0, uri="", image="", audio=null, sequence=0, paletteSeq=0;
     let dead=false, paintNeeded=true, pos=.15, loudGlow=.45, neon=[222,222,228], targetColour=[222,222,228], coverTone=[222,222,228];
-    let lastState="", reportedMode="no-beat-data", lastPaint=-Infinity;
+    const mixedColour=[0,0,0];
+    let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false;
+    let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB;
     const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
     function phaseTravel(f, energy=.5) {
       // Spend more of this same beat's travel on a louder attack.
@@ -446,7 +544,7 @@
         im.src=src;
       });
     }
-    const EDGE=86, STEPS=96;
+    const STEPS=96;
     function shape(w,h) {
       const halfW=w/2, halfH=h/2, perimeter=2*(w+h);
       const offsets=Array.from({length:STEPS+1},(_,i)=>{
@@ -461,8 +559,7 @@
           : (dy>=0?w+h+w-x:x);
         return d/perimeter;
       });
-      const e=Math.min(EDGE,Math.floor(Math.min(w,h)/2));
-      return {w,h,offsets,rails:[[0,0,w,e],[0,h-e,w,e],[0,e,e,h-2*e],[w-e,e,e,h-2*e]]};
+      return {w,h,offsets,rails:v11EdgeRails(w,h)};
     }
     function ordered(rows, map) {
       if (!Array.isArray(rows)) return [];
@@ -525,9 +622,12 @@
     }
 
     function draw(now) {
+      const breath=.5+.5*Math.sin(now*.0041), energy=(.40+.69*loudGlow+.055*breath)*opts.glow/76;
+      if(gpuLive){
+        gpu.paint(pos,energy,(neon[0]*.955+11.475)/255,(neon[1]*.955+11.475)/255,(neon[2]*.955+11.475)/255);
+        return;
+      }
       const {offsets,rails,w,h}=path;
-      const breath=.5+.5*Math.sin(now*.0041);
-      const energy=.40+.69*loudGlow+.055*breath;
       const c=neon.map(x=>Math.round(x+(255-x)*.045)).join(',');
       const gradient=ctx.createConicGradient(0,w/2,h/2);
       for(let i=0;i<=STEPS;i++){
@@ -535,7 +635,7 @@
         const sigma=d<0?.215:.113;
         const intensity=Math.exp(-.5*(d/sigma)**2)*ease((.50-Math.abs(d))/.115);
         // Only the travelling bloom. No fixed band or constant alpha floor.
-        gradient.addColorStop(i/STEPS,'rgba('+c+','+clamp(energy*intensity*opts.glow/76,0,.97).toFixed(4)+')');
+        gradient.addColorStop(i/STEPS,'rgba('+c+','+clamp(energy*intensity,0,.97).toFixed(4)+')');
       }
       ctx.fillStyle=gradient;
       for(const rect of rails) {
@@ -581,34 +681,61 @@
         paintNeeded=true;
       }).catch(()=>{});
     }
+    function raster() {
+      const dpr=Math.min(priorLight?.66:1,window.devicePixelRatio||1,1920/w0,1080/h0);
+      if(gpuLive){gpu.resize(w0,h0,dpr);path=true;}
+      else if(ctx){
+        canvas.width=Math.round(w0*dpr);canvas.height=Math.round(h0*dpr);
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+        path=shape(w0,h0);
+      }
+      paintNeeded=true;
+    }
     function resize(width,height) {
-      if(!ctx||width===w0&&height===h0||width<100||height<70)return;
-      w0=width;h0=height;
-      const dpr=Math.min(1,window.devicePixelRatio||1,1920/width,1080/height);
-      canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      path=shape(width,height);paintNeeded=true;
+      if((!ctx&&!gpuLive)||width===w0&&height===h0||width<100||height<70)return;
+      w0=width;h0=height;raster();
+    }
+    function fallBack(e) {
+      if(dead||!gpuLive)return;
+      // The existing DOM canvas regains a fresh 2D context without losing playback.
+      gpuCanvas.removeEventListener("webglcontextlost",fallBack);
+      gpuCanvas.replaceWith(canvas);surface=canvas;surface.dataset.renderer="2d";
+      surface.hidden=true;gpuLive=false;path=null;
+      ctx=canvas.getContext("2d",{alpha:true});if(w0&&h0)raster();
+    }
+    if(gpuLive)gpuCanvas.addEventListener("webglcontextlost",fallBack);
+    function updateSettings(){
+      if(speedSetting===opts.neon&&themeSetting===opts.theme&&accentSetting===opts.bezelAccent&&
+        glowSetting===opts.glow&&pairSetting===opts.neonPair&&aSetting===opts.neonA&&bSetting===opts.neonB)return;
+      speedSetting=opts.neon;themeSetting=opts.theme;accentSetting=opts.bezelAccent;glowSetting=opts.glow;
+      pairSetting=opts.neonPair;aSetting=opts.neonA;bSetting=opts.neonB;
+      const colours=neonColors({...opts,accent:opts.bezelAccent},"#ffffff").map(hex);
+      colourA=colours[0]; colourB=colours[1]; paintNeeded=true;
     }
     function setColours() {
-      const settings={...opts,accent:opts.bezelAccent};
-      const [a,b]=neonColors(settings,"#ffffff").map(hex);
-      if(opts.theme==="mono")targetColour=opts.bezelAccent==="mix"?b:a;
+      if(opts.theme==="mono")targetColour=opts.bezelAccent==="mix"?colourB:colourA;
       else if(opts.bezelAccent==="art")targetColour=coverTone;
       else if(opts.bezelAccent==="mix") {
         const blend=.5-.5*Math.cos(pos*2*Math.PI);
-        targetColour=a.map((x,i)=>x+(b[i]-x)*blend);
-      } else targetColour=a;
+        targetColour=mixedColour;
+        targetColour[0]=colourA[0]+(colourB[0]-colourA[0])*blend;
+        targetColour[1]=colourA[1]+(colourB[1]-colourA[1])*blend;
+        targetColour[2]=colourA[2]+(colourB[2]-colourA[2])*blend;
+      } else targetColour=colourA;
     }
     function step(now,sec,live,allowed,light,next,art) {
-      if(dead||!ctx||!path)return;
-      const show=opts.neonEnabled&&opts.glow>0&&live&&allowed&&!document.hidden&&typeof ctx.createConicGradient==="function";
-      canvas.hidden=!show;
+      if(dead||(!gpuLive&&!ctx)||!path)return;
+      const show=opts.neonEnabled&&opts.glow>0&&live&&allowed&&!document.hidden&&(gpuLive||typeof ctx.createConicGradient==="function");
+      if(surface.hidden===show)surface.hidden=!show;
       if(!show){stamp=0;paintNeeded=true;return;}
-      refreshTrack(next,art);
-      const state=[opts.neon,opts.theme,opts.bezelAccent,opts.glow,opts.neonPair,opts.neonA,opts.neonB].join("/");
-      if(state!==lastState){paintNeeded=true;lastState=state;}
-      const since=now-lastPaint;
-      if(!paintNeeded&&since<(light?31:14.8))return;
+      if(light!==priorLight){priorLight=light;raster();}
+      const sampleArt=opts.bezelAccent==="art"&&opts.theme!=="mono"?art:"";
+      if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
+      updateSettings();
+      const interval=bezelInterval(gpuLive,light);
+      if(interval!==priorInterval){priorInterval=interval;nextPaint=-Infinity;}
+      if(!paintNeeded&&now+.75<nextPaint)return;
+      nextPaint=interval?Math.max(now+interval*.5,nextPaint+interval):now;
       const dt=stamp?Math.max(0,Math.min((now-stamp)/1000,.06)):0;
       stamp=now;
       const b=rhythm(sec), speed=opts.neon==="ultra"?2.4:opts.neon==="strong"?1.6:1;
@@ -624,15 +751,19 @@
       }
       setColours();
       for(let i=0;i<3;i++)neon[i]+=(targetColour[i]-neon[i])*(dt?1-Math.exp(-dt*5):1);
-      canvas.dataset.beatMode=b.marker>=0?reportedMode:"free-drift";
-      draw(now);paintNeeded=false;lastPaint=now;
+      const beatMode=b.marker>=0?reportedMode:"free-drift";
+      if(surface.dataset.beatMode!==beatMode)surface.dataset.beatMode=beatMode;
+      draw(now);paintNeeded=false;
 
     }
-    return {resize,step,close(){dead=true;++sequence;++paletteSeq;}};
+    return {resize,step,close(){
+      dead=true;++sequence;++paletteSeq;
+      if(gpuLive){gpuCanvas.removeEventListener("webglcontextlost",fallBack);gpu.close();}
+    }};
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, publicCanvasSource, findNativeCanvas, mountNativeCanvas };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, v11EdgeRails, v11RailVertices, bezelInterval, publicCanvasSource, findNativeCanvas, mountNativeCanvas };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1009,9 +1140,11 @@ input[type=range] { cursor:pointer; min-width:0 }
     const playing = () => !!get("isPlaying", false);
     let active = true, mode = "", track = "";
     let serial = 0, lookup, lines = [];
-    let cursor = -2, kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
+    let cursor = -2, kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = -Infinity, lastPoll = -Infinity;
     let lastClock = "", lastPlaying, lastMute, frame, idleFrame, playhead = 0, delay1, delay2, idle;
     let source = "", pendingFileTrack = "", dragging = false;
+    const motionClock=makeMotionPlayhead();
+    let motionTrack="", motionDuration=0, lastClockSample=-Infinity, resetMotionClock=true;
     const budget={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
     let lastRefresh=NaN, activeLight=false;
     function setPerformance(light) {
@@ -1156,7 +1289,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       {
         const relative=time-(jump?0:lyricLead), moving=motion()&&opts.lyricMotion;
         const count=moving?indexAt(kineticNodes,relative)+1:kineticNodes.length;
-        const snap=jump||!playing();
+        const snap=jump||!(lastPlaying??playing());
         while(kineticSeen>count) {
           const node=kineticNodes[--kineticSeen];
           node.anim?.cancel(); node.anim=null; node.token.classList.remove("read");
@@ -1357,7 +1490,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
       if(active&&!document.hidden)frame=requestAnimationFrame(tick);
     }
-    listen(document,"visibilitychange",()=>{videoStep();bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);lastPoll=-Infinity;lastFrame=-Infinity;resetSampling();wakeFrame();});
+    listen(document,"visibilitychange",()=>{videoStep();bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);resetMotionClock=true;lastPoll=-Infinity;lastFrame=-Infinity;resetSampling();wakeFrame();});
 
     function tick(now) {
       if (!active) return;
@@ -1374,12 +1507,18 @@ input[type=range] { cursor:pointer; min-width:0 }
           }
           lastRefresh=now;
         } else if(Number.isFinite(lastRefresh))resetSampling();
-        if (now - lastFrame >= (lastPlaying && motion() ? 14 : 48)) {
-          lastFrame = now;
-          playhead = msNow();
-          renderLyrics(playhead);
-          bezel.step(now,playhead/1000,lastPlaying,motion(),activeLight,track,artUrl);
-          if (now-lastCoverFrame>=(activeLight?62:24)) { updateCover(playhead); lastCoverFrame=now; }
+        const animateNow=motion(), running=!!lastPlaying;
+        if(resetMotionClock||now-lastClockSample>=95||motionTrack!==track) {
+          motionClock.sample(msNow(),now,running,resetMotionClock||motionTrack!==track);
+          motionTrack=track;lastClockSample=now;motionDuration=total();resetMotionClock=false;
+        }
+        playhead=motionClock.read(now,motionDuration);
+        bezel.step(now,playhead/1000,running,animateNow,activeLight,track,artUrl);
+        if(now-lastFrame>=(running&&animateNow?15.5:48)){
+          lastFrame=now;renderLyrics(playhead);
+        }
+        if (opts.coverMotion&&now-lastCoverFrame>=(activeLight?32:15.5)) {
+          updateCover(playhead);lastCoverFrame=now;
         }
       }
       scheduleFrame();
@@ -1470,7 +1609,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!total()) return;
       const target = clamp(Math.round(ms), 0, total());
       P.seek(target === 1 ? 0 : target);
-      lastMs = -Infinity;
+      resetMotionClock=true;lastMs = -Infinity;
       lastPoll = -Infinity;
     }
     const actions = {
@@ -1548,7 +1687,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     },true);
     listen(window,"resize",resize);
     listen(reduced,"change",() => apply("reduce"));
-    const update = () => { if (active) { syncTrack(); videoStep(); bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl); lastPoll = -Infinity; wakeFrame(); } };
+    const update = () => { if (active) { syncTrack(); videoStep(); bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl); resetMotionClock=true; lastPoll = -Infinity; wakeFrame(); } };
     P.addEventListener?.("songchange",update);
     P.addEventListener?.("onplaypause",update);
     function close() {
