@@ -2,19 +2,19 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise letter by letter in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge has Normal, Strong and Ultra Strong speeds.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3e9ef1e5cbe777fe948b86fd1ee9f2a022360132/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/preview/bubble-motion-1.3.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/874af2f4667796daa1074b9a07c11fddec45c412/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/preview/bubble-motion-1.3.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.3.1 motion preview
+## v1.4.0 motion preview
 
-The default box entrance adds a quick squash, overshoot and settle. **Lyrics animation** lets you choose smooth timed letters or **Kinetic Typography**. **Lyric width** adjusts letter spacing, word spacing and the available lyric area from 85–135% (default 110%). **Cover depth motion** controls steady cover drift. The desktop overlay uses a smaller neon canvas, a static blurred backdrop behind the moving cover, and transform-based lyric animations.
+**Box motion** offers Quick Bubble, Message Slide, Glass Unfold, and Soft Pop. **Lyrics animation** lets you choose smooth timed letters or **Kinetic Typography**. **Lyric width** adjusts letter spacing, word spacing and the available lyric area from 85–135% (default 110%). **Cover depth motion** controls steady cover drift. **Neon colour** supports Ice violet, Album colour, a custom hex colour, and two-colour mixes (Aurora, Candy, Sunset, or two custom colours). The neon turns a small pre-rendered image instead of drawing a full-screen canvas every frame. **Light rendering** turns off backdrop blur while keeping the cover motion and neon.
 
 To animate the artwork itself, play a track and use **Settings → Add cover clip** with a matching MP4 or WebM under 30 MB. The clip stays on this device, is muted, and follows playback and seek. It is reused for the exact album when Spotify provides its album ID; otherwise it is saved for that track. **Remove clip** restores the still artwork, and **Original artwork** disables clips without deleting them. No clip is downloaded automatically; Spotify Canvas is not used. Reduced motion stops the clip and drift.
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.3.1 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.4.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -29,11 +29,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3e9ef1e5cbe777fe948b86fd1ee9f2a022360132/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/874af2f4667796daa1074b9a07c11fddec45c412/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '5dae860904937cb80f8e9fb2e97b3b7ae6558e0df6e1aca4239c8278ebfc9eaa') {
-            throw 'The download did not match v1.3.1. Nothing installed.'
+        if ($hash -ne 'a1c6769d7961fb912e18175f4dc091c34d4ba6ae7e08085e882779a5c2a4deb8') {
+            throw 'The download did not match v1.4.0. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -51,7 +51,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/3e9ef1e5cbe777fe948b86fd1ee9f2a022360132/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/874af2f4667796daa1074b9a07c11fddec45c412/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
