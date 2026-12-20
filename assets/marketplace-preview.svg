@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="SpicyGlow preview with synchronized lyrics in a blue message bubble and a map card">
+ <defs>
+  <linearGradient id="panel" x2="0.8" y2="1"><stop stop-color="#241940"/><stop offset="1" stop-color="#100819"/></linearGradient>
+  <radialGradient id="halo" cx=".76" cy=".1" r=".77"><stop stop-color="#965fff" stop-opacity=".42"/><stop offset="1" stop-color="#1e1740" stop-opacity="0"/></radialGradient>
+  <radialGradient id="sky" cx=".62" cy=".23" r=".78"><stop stop-color="#8557bf"/><stop offset=".63" stop-color="#2f284f"/><stop offset="1" stop-color="#100f2a"/></radialGradient>
+  <linearGradient id="glow" x2=".24" y2="1"><stop stop-color="#b995ff"/><stop offset=".48" stop-color="#673ef1"/><stop offset="1" stop-color="#32e5f8"/></linearGradient>
+  <linearGradient id="blue" x2=".25" y2="1"><stop stop-color="#228eff"/><stop offset="1" stop-color="#0760f8"/></linearGradient>
+  <clipPath id="crop"><rect x="328" y="61" width="576" height="418" rx="30"/></clipPath>
+ </defs>
+ <rect width="960" height="540" fill="#120b20"/>
+ <rect width="960" height="540" fill="url(#halo)"/>
+ <rect x="327" y="60" width="578" height="420" rx="31" fill="url(#glow)"/>
+ <g clip-path="url(#crop)">
+  <rect x="328" y="61" width="576" height="418" rx="30" fill="url(#sky)"/>
+  <circle cx="759" cy="181" r="70" fill="#fedaa5" opacity=".7"/>
+  <path d="M328 365 452 258 519 329 570 294 648 354 752 262 814 329 905 281V480H328Z" fill="#38355b"/>
+  <path d="M328 421 468 327 545 382 603 344 699 402 818 319 905 360V480H328Z" fill="#262342"/>
+  <path d="M328 433q131-42 232 2t345-13v57H328Z" fill="#19152c"/>
+  <path d="M328 62H905V480H328z" fill="#0b0929" opacity=".24"/>
+  <g font-family="system-ui, sans-serif">
+   <rect x="391" y="150" width="339" height="123" rx="20" fill="#1b2435" opacity=".95"/>
+   <path d="M401 174 447 159 475 189 509 159 570 169 596 211 647 157 718 187v35H401z" fill="#2a6884"/>
+   <path d="M400 210 461 170 491 191 554 184 578 220 644 171 724 198M423 158l62 62m121-59 45 57m-143-58 42 59" fill="none" stroke="#8dd3cb" stroke-width="2.2" opacity=".6"/>
+   <circle cx="570" cy="192" r="9" fill="#168dff" stroke="#fff" stroke-width="2.5"/>
+   <text x="411" y="250" fill="#eeeaff" font-size="20">Meet me by the lake</text>
+   <rect x="568" y="296" width="270" height="68" rx="23" fill="url(#blue)"/>
+   <path d="M820 353h12q0 9 10 15-16 0-24-10z" fill="#0760f8"/>
+   <text x="590" y="337" fill="#fff" font-size="22" font-weight="650">Save me a seat</text>
+   <rect x="506" y="409" width="217" height="27" rx="13.5" fill="#161122" opacity=".76"/>
+   <text x="519" y="427" fill="#ddd1ec" font-size="12">0:08</text>
+   <path d="M555 422h126" stroke="#c6b5e3" stroke-width="2.4" stroke-linecap="round" opacity=".45"/><path d="M555 422h49" stroke="#ede4ff" stroke-width="2.4" stroke-linecap="round"/>
+   <text x="691" y="427" fill="#ddd1ec" font-size="12">0:23</text>
+  </g>
+ </g>
+ <g font-family="system-ui, sans-serif">
+  <text x="55" y="141" fill="#c9b5fc" font-size="15" font-weight="700" letter-spacing="2">SPICETIFY EXTENSION</text>
+  <text x="52" y="211" fill="#fffaff" font-size="56" font-weight="760" letter-spacing="-2.8">SpicyGlow</text>
+  <text x="55" y="257" fill="#e3d8f2" font-size="22">Lyrics in conversation.</text>
+  <text x="55" y="294" fill="#c0b1d5" font-size="17">Four box styles</text>
+  <text x="55" y="322" fill="#c0b1d5" font-size="17">Custom neon mixes</text>
+  <text x="55" y="350" fill="#c0b1d5" font-size="17">Adaptive performance</text>
+  <rect x="54" y="396" width="132" height="30" rx="15" fill="#3a2b59"/>
+  <text x="67" y="416" fill="#f5eaff" font-size="12" font-weight="750" letter-spacing="1">DESKTOP BETA</text>
+ </g>
+</svg>

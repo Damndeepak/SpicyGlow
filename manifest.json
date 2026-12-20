@@ -1,0 +1,8 @@
+{
+  "name": "SpicyGlow",
+  "description": "Fullscreen synced lyrics with message bubbles, Maps, custom neon, and adaptive rendering (beta).",
+  "preview": "assets/marketplace-preview.svg",
+  "main": "spicy-glow.js",
+  "readme": "README.md",
+  "tags": ["lyrics", "fullscreen", "visualizer"]
+}

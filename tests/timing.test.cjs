@@ -125,3 +125,67 @@ test("cover drift follows playback time, with a steady reduced-motion pose", () 
   assert.deepEqual(coverPose(4000,false),[0,0,1,1.21]);
   assert.ok(coverPose(60000).every(Number.isFinite));
 });
+
+test("quick bubble entrance has bounded squash, overshoot and final rest", () => {
+  const { entrance,bubbleLead } = require("../spicy-glow.js");
+  const out=entrance("out",1000), map=entrance("map",1000), incoming=entrance("in",1000);
+  assert.equal(out.duration,330);
+  assert.equal(map.duration,365);
+  assert.match(incoming.frames[0].transform,/translate3d\(-/);
+  assert.match(out.frames[1].transform,/scale\(1\.034,1\.058\)/);
+  assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
+  assert.ok(entrance("out",120).duration<120);
+  assert.equal(bubbleLead(100),10);
+  assert.equal(bubbleLead(2000),112);
+  assert.equal(bubbleLead(2000,false),0);
+});
+
+test("lyric width grows with its saved value and clamps at both ends", () => {
+  const {lyricWidths}=require("../spicy-glow.js");
+  assert.deepEqual(lyricWidths(42),lyricWidths(85));
+  assert.deepEqual(lyricWidths(160),lyricWidths(135));
+  assert.deepEqual(lyricWidths(NaN),lyricWidths(110));
+  assert.ok(lyricWidths(110).letter>lyricWidths(100).letter);
+  assert.ok(lyricWidths(130).room>lyricWidths(110).room);
+});
+
+test("neon supports track-fit and independent sweep speeds", () => {
+  const {neonPeriod}=require("../spicy-glow.js");
+  assert.equal(neonPeriod("normal",240000),20000);
+  assert.equal(neonPeriod("strong",240000),neonPeriod("strong",1000));
+  assert.ok(neonPeriod("ultra",240000)<neonPeriod("strong",240000));
+});
+
+test("neon only accepts valid colours and has three independent two-colour presets", () => {
+  const {neonColors,boxOptions}=require("../spicy-glow.js");
+  assert.deepEqual(boxOptions,["bubble","slide","glass","pop"]);
+  assert.deepEqual(neonColors({accent:"mix",neonPair:"custom",neonA:"#123456",neonB:"#ABCDEF"}),["#123456","#abcdef"]);
+  assert.deepEqual(neonColors({accent:"mix",neonPair:"candy"}),["#ff53bf","#52cdff"]);
+  assert.equal(new Set(["aurora","candy","sunset"].map(neonPair=>neonColors({accent:"mix",neonPair}).join("/"))).size,3);
+  assert.deepEqual(neonColors({accent:"custom",neonA:"red"}),["#805bff"]);
+  assert.deepEqual(neonColors({accent:"art"},"#de0099"),["#de0099"]);
+});
+
+test("Auto switches to Light only after sustained drops and recovers slowly", () => {
+  const {renderSample}=require("../spicy-glow.js");
+  const state={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
+  const play=(ms,count)=>{for(let i=0;i<count;i++)renderSample(state,ms)};
+  play(1000/60,180);
+  assert.equal(state.light,false);
+  renderSample(state,1350);
+  play(1000/30,35);
+  assert.equal(state.light,false);
+  play(1000/30,43);
+  assert.equal(state.light,true);
+  play(1000/60,220);
+  assert.equal(state.light,true);
+  play(1000/60,350);
+  assert.equal(state.light,false);
+});
+
+test("Auto tolerates a 50 Hz screen and ignores isolated wake gaps", () => {
+  const {renderSample}=require("../spicy-glow.js");
+  const state={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
+  for(let i=0;i<180;i++)renderSample(state,i%70===0?2000:20);
+  assert.equal(state.light,false);
+});

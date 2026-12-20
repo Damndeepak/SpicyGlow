@@ -1,14 +1,24 @@
 # SpicyGlow
 
-A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise letter by letter in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge uses the original Spicy Lyrics V11 advance, hold and recoil motion.
+A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise letter by letter in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge has Normal, Strong and Ultra Strong speeds.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bec8e80d2391e7fa989376badeb3509ae9e50b29/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
+## v1.4.1 motion preview
+
+**Box motion** offers Quick Bubble, Message Slide, Glass Unfold, and Soft Pop. **Lyrics animation** lets you choose smooth timed letters or **Kinetic Typography**. **Lyric width** adjusts letter spacing, word spacing and the available lyric area from 85–135% (default 110%). **Cover depth motion** controls steady cover drift. **Neon colour** supports Ice violet, Album colour, a custom hex colour, and two-colour mixes (Aurora, Candy, Sunset, or two custom colours). The neon turns a small pre-rendered image instead of drawing a full-screen canvas every frame. **Performance → Auto** monitors frame pacing only while the overlay is visible and playing. If drops persist, it switches to Light, which turns off backdrop blur and decorative map pulses and updates cover drift less often. Lyrics sync, box motion, neon and local cover video stay available. Auto restores Full after sustained smooth playback; choose Full or Light to override it. Frame measurements stay local.
+
+To animate the artwork itself, play a track and use **Settings → Add cover clip** with a matching MP4 or WebM under 30 MB. The clip stays on this device, is muted, and follows playback and seek. It is reused for the exact album when Spotify provides its album ID; otherwise it is saved for that track. **Remove clip** restores the still artwork, and **Original artwork** disables clips without deleting them. No clip is downloaded automatically; Spotify Canvas is not used. Reduced motion stops the clip and drift.
+
+## Install from Spicetify Marketplace
+
+In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow**, and choose **Install** once the listing is indexed. If you already installed SpicyGlow manually, disable the manual copy first so the two installs do not compete. Restart Spotify if prompted. This is an early desktop beta; performance differs across devices.
+
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.2.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.4.1 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -23,11 +33,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/599a9c09749868d61babdbbf19ccf7cced5bc587/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bec8e80d2391e7fa989376badeb3509ae9e50b29/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '5640e3d3c95b753e33f8155a1348367df86f1779fa41750e8cd774320367b642') {
-            throw 'The download did not match v1.2.0. Nothing installed.'
+        if ($hash -ne '6c9b9fb6e2ef6deaf081bc6b2b84566527220992a09e954e3af774f38976c464') {
+            throw 'The download did not match v1.4.1. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -45,7 +55,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bec8e80d2391e7fa989376badeb3509ae9e50b29/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
@@ -82,7 +92,7 @@ Move the pointer to reveal the seek bar and top-right controls. Use the side con
 - SpicyGlow asks the Spotify client for synced lyrics while the view is open. Availability depends on the track, account and client version. The settings panel reports the timing source. Valid word or syllable timings are used when available. Individual letters are animated between those timings; with line-only timing, word positions are estimated too.
 - **Open LRC** loads a local timed file for the current track. Enhanced LRC can supply individual word times. The file stays in memory until a track change, reload or exit. Use **Reload lyrics** to return to the online provider.
 - **Try LRCLIB if missing** is off by default. Enabling it allows a lookup at [LRCLIB](https://lrclib.net/docs) using title, artist, album and duration when Spotify has no usable synced lyrics or supplies line timing only. It rejects mismatched recording metadata or durations. Native line timing stays unless the matching LRC has better word-level cues. LRCLIB Lyricsfile YAML isn’t parsed in this version. Local tracks skip this lookup.
-- The edge light follows beat analysis where available. Otherwise it sweeps with playback time. Reduced motion disables the sweep and letter-by-letter reveal.
+- The edge light sweeps while Spotify plays; Normal scales to song duration and the stronger speeds run independently. Reduced motion disables the sweep and letter-by-letter reveal.
 - The map is an original illustration with a fixed Central Park label. The extension does not request location, microphone access or credentials. It stores display preferences locally.
 
 An example of word timing in a local file follows.
