@@ -2,7 +2,7 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/fe82b2a1feb8379fb81eb033c68350b1044381a1/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/4af9a970ed8acabc9c01ff6d36b3331a85f9ff31/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
@@ -20,7 +20,7 @@ The original still cover fills the player edge to edge without stretching, inclu
 
 ### Spotify Canvas (Spotify Desktop)
 
-Turn on Canvas in Spotify's **Settings → Display** and leave Spotify’s **Now Playing** side panel open behind SpicyGlow. In SpicyGlow, choose **Settings → Advanced settings → Cover artwork → Spotify Canvas when available**. This setting is on by default; choosing **Original artwork** shows the still. Reduced motion also switches to the still.
+Turn on Canvas in Spotify's **Settings → Display** and leave Spotify’s **Now Playing** side panel open behind SpicyGlow. In SpicyGlow, choose **Settings → Advanced settings → Cover artwork → Animated artwork (auto)**. This setting is on by default; choosing **Original artwork** shows the still. Reduced motion also switches to the still.
 
 SpicyGlow recognizes native Canvas and short silent motion in known Now Playing layouts. It checks for frame-time progress instead of calling the first frame playback. If Spotify stops advancing the animation, the extension may try the exact existing Spotify-hosted public video URL once, if Spotify already exposed it and it has no token or query. Otherwise it restores the still and reports the stall. It does not replay protected media, access private endpoints, or save a copy. Generic long-form videos are ignored.
 
@@ -30,7 +30,7 @@ The browser fixture verified pixel changes while the native frame callback was u
 
 **Settings → Advanced settings → Cover artwork → Canvas framing** controls the visible image, not the video source. **Keep Top · crop bottom** is the new default. It fits the source width without stretching, starts at the exact top, and clips only the overflow at the bottom. This disables framing drift and zoom. Video that needs more space below can use **Full Video + Colour Fill** instead. This is not face detection and cannot recover parts missing from the source. Existing custom framing is preserved. **Trim Frame** crops farther inward without stretching. Use **Extra zoom**, **Horizontal framing** and **Vertical framing** if a particular video's border is baked in. **Fill Screen** uses a simpler edge-to-edge crop and **Fit Whole** shows the original full frame, including any margins. Existing lyrics and neon are unchanged; no side blur is added.
 
-**Apple Music motion artwork (auto)** is optional and off by default. Enable it once in **Settings**. SpicyGlow looks up the exact album in Apple's public iTunes catalog, then uses [M8TEC's public resolver](https://artwork.m8tec.top/) to locate the publicly playable Apple Music motion file. The artwork video loads directly from Apple. No NopXx process, script window, Node.js, manual download, or Spicy Lyrics backend is involved. The public lookup sees artist and album names or the matching public album link, not Spotify credentials or play history.
+**Apple Music motion artwork (first)** is the default for new installs. Existing preferences are kept. Turn it off under **Settings → Advanced settings → Cover artwork** to stop the Apple/M8TEC lookup. SpicyGlow checks the exact album in the system locale's public iTunes storefront, then the US if needed, and uses [M8TEC's public resolver](https://artwork.m8tec.top/) to locate the publicly playable Apple Music motion file. The artwork video loads directly from Apple. No NopXx process, script window, Node.js, manual download, or Spicy Lyrics backend is involved. The public lookup sees artist and album names or the matching public album link, not Spotify credentials or play history.
 
 An available Apple Music cover takes priority after playback is observed. Spotify Canvas can play while the lookup runs or if there is no compatible exact match; the static cover remains a final fallback. Different editions are not substituted. Not every album or Spotify Desktop codec build will support motion. A live Chrome fixture verified 768p Apple Music motion playing for Post Malone's *beerbongs & bentleys*. The Windows Spotify client has not been tested for this release.
 
@@ -40,22 +40,22 @@ Choose **Settings → Advanced settings → Cover artwork → Canvas framing →
 
 ### Clip Export (experimental)
 
-**Phone MP4** is now the default for mobile sharing. It saves progressive H.264 MP4 with 4:2:0 video and silent AAC, up to 1080p at 60 FPS. The first use downloads the same pinned codec runtime used by artwork compatibility (~32 MB); clip encoding runs locally, with no upload or helper. Keep Spotify open while it finishes. Longer clips can take a few minutes. Phone 60 FPS records only fresh window frames and checks for stalls and repeated output frames. If it cannot keep up, it reports the issue instead of auto-saving a choppy file. Try 720p / 60 FPS, or select 30 FPS explicitly in **Export options**. **Original recording (Auto)** is still available for 4K or a WebM master. For an unchanged copy, use file transfer or WhatsApp’s **Document** attachment, not its normal video picker. Instagram may re-encode uploaded video; keeping 60 FPS after publishing is not guaranteed.
+**Phone MP4** is now the default for mobile sharing. It saves progressive H.264 MP4 with 4:2:0 video and silent AAC, up to 1080p at 60 FPS. The first use downloads the same pinned codec runtime used by artwork compatibility (~32 MB); clip encoding runs locally, with no upload or helper. Keep Spotify open while it finishes. Longer clips can take a few minutes. Phone 45 and 60 FPS record only fresh window frames and checks for stalls and repeated output frames. If it cannot keep up, it reports the issue instead of auto-saving a choppy file. 45 FPS is the default. Try 720p / 45 FPS for a lighter capture, or select 30 or 60 FPS explicitly in **Export options**. **Original recording (Auto)** is still available for 4K or a WebM master. For an unchanged copy, use file transfer or WhatsApp’s **Document** attachment, not its normal video picker. Instagram may re-encode uploaded video; keeping 60 FPS after publishing is not guaranteed.
 
 1. In **SpicyGlow → Settings → Export a clip**, choose **Allow window capture**, then share only the Spotify window or app tab. The browser or player prompts for each new sharing session, but not for each clip while that stream remains connected.
 2. After the initial picker closes, press **F** and reopen **Settings → Export a clip**. Select start/end and size. Frame rate and format are under **Export options**. **Capture Clip** uses the existing connection, so it does not reopen the share picker.
 3. The exported clip downloads automatically to the normal download destination, usually Downloads. If it is missing, select **Save clip**; the picker opens at Downloads when your client supports it. For verified automatic saves, use **Set up Downloads (once)** and select your Downloads folder. Selecting it after capture also saves the current preview. The Saved popup appears only after a direct write is verified.
 4. **Disconnect**, the system's **Stop sharing**, or closing SpicyGlow ends the connection. Permission is not persisted overnight or after restarting Spotify. No audio is recorded and nothing is uploaded.
 
-Exports show the cover artwork and lyrics without the edge neon or clock. Normal playback retains your previous settings. Once capture completes, **Saved-file preview** plays the same encoded local file used for download, not the uncompressed live rendering. The source crop and output resolution are shown below Clip Export. Higher target bitrates and detail-first capture help preserve text and cover edges, but the card does not invent detail when a low-resolution source is enlarged.
+Exports show the cover artwork and lyrics without the edge neon or clock. Normal playback retains your previous settings. Once capture completes, **Export preview** plays the same encoded local file used for download, not the uncompressed live rendering. The source crop and output resolution are shown below Clip Export. A small inner crop avoids sampling the edge outside the lyrics view. Higher target bitrates and detail-first capture help preserve text and cover edges, but the card does not invent detail when a low-resolution source is enlarged.
 
-Portrait mode reflows the existing SpicyGlow lyrics and artwork into a 9:16 region; laptop mode retains the wide view. 720p/1080p/4K output sizes and targets of up to 30/60 FPS are available. 4K output cannot add detail to lower-resolution capture and is limited to 20 seconds; other presets allow 45 seconds. The actual rate and format depend on the encoder and performance. The designed capture interval is validated against the song playhead, and obviously throttled captures fail rather than being offered as smooth. The feature requires an allowed Chromium screen-sharing picker (the app is verified with an in-frame marker), MediaRecorder, and a supported encoder. A simulated picker test reused one sharing grant across two captures and produced an automatic local portrait download; sustained 60 FPS and native Windows Spotify capture have **not** been verified. If the app declines window sharing, there is no automatic export in that build.
+Portrait mode reflows the existing SpicyGlow lyrics and artwork into a 9:16 region; laptop mode retains the wide view. 720p/1080p/4K output sizes and targets of 30, 45, or 60 FPS are available. 4K output cannot add detail to lower-resolution capture and is limited to 20 seconds; other presets allow 45 seconds. The actual rate and format depend on the encoder and performance. The designed capture interval is validated against the song playhead, and obviously throttled captures fail rather than being offered as smooth. The feature requires an allowed Chromium screen-sharing picker (the app is verified with an in-frame marker), MediaRecorder, and a supported encoder. A simulated picker test reused one sharing grant across two captures and produced an automatic local portrait download; sustained 60 FPS and native Windows Spotify capture have **not** been verified. If the app declines window sharing, there is no automatic export in that build.
 
 ### Save a cover video on this PC (no helper)
 
 Play a song from the album in Spotify, open **SpicyGlow → Settings → Advanced settings → Cover artwork → Saved cover video → Add MP4**, and select a video file (up to 16 MB). Up to eight albums can have saved covers. A playable file is saved in Spotify's local app storage and takes priority over online artwork for that album. It is not uploaded, copied to GitHub, or looked up again online. It still plays after closing and reopening the extension, until you remove it or clear local app data. Use **Remove** to return to the online cover sources.
 
-Keep **Cover artwork → Spotify Canvas when available** selected in SpicyGlow to enable moving cover sources, including saved videos. Original artwork mode and Reduce motion still show the static cover. You can leave both online provider toggles off and close the PowerShell helper. A supported local file takes priority only once playback is observed. A missing or invalid clip falls back automatically.
+Keep **Cover artwork → Animated artwork (auto)** selected in SpicyGlow to enable moving cover sources, including saved videos. Original artwork mode and Reduce motion still show the static cover. You can leave both online provider toggles off and close the PowerShell helper. A supported local file takes priority only once playback is observed. A missing or invalid clip falls back automatically.
 
 In the browser test a real MP4 played after the page was reopened. Windows Spotify playback was not verified.
 
@@ -73,7 +73,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.21 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.22 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -88,11 +88,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/fe82b2a1feb8379fb81eb033c68350b1044381a1/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/4af9a970ed8acabc9c01ff6d36b3331a85f9ff31/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '6b72d8438ba1951e892662c08c1dd7ecf665bffbc282ac34ac97c0261cf88365') {
-            throw 'The download did not match v1.5.21. Nothing installed.'
+        if ($hash -ne '38e9bebd86e7244101695be4c8e730f6f3528e80b2f03eb9d996d650e0223cc3') {
+            throw 'The download did not match v1.5.22. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -110,7 +110,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/fe82b2a1feb8379fb81eb033c68350b1044381a1/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/4af9a970ed8acabc9c01ff6d36b3331a85f9ff31/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
