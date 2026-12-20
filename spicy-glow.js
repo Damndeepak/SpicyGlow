@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.2
+// VERSION: 1.5.3
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -815,27 +815,24 @@ svg { flex:none; display:block }
 button svg { width:52%; height:52%; pointer-events:none }
 input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
-.wall { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse at 32% 16%,#6787b5,transparent 64%),linear-gradient(155deg,#092964,#945766 70%,#1c152c); }
+.wall { position:absolute; inset:0; overflow:hidden; background:#08090d; }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1.024)) }
 .stage.mini .cover-video { transform:scale(var(--art-scale,1.015)) }
 .cover-video.local { object-fit:contain; opacity:1; filter:none;
-  mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r));
+ 
   transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--art-scale,1)) }
-.stage.mini .cover-video.local { mask-image:none; object-fit:contain }
+.stage.mini .cover-video.local { object-fit:contain }
 .wall.playing-cover .art { visibility:hidden }
-.art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
+.art { object-fit:contain; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
-.light-render .panel { backdrop-filter:none; background:#17182aed }
-.light-render .round,.light-render .seek,.light-render .dock button,.light-render .jump,.light-render .fallback { backdrop-filter:none }
+.light-render .panel { background:#17182aed }
 .stage.mini .art { transform:scale(var(--art-scale,1)) }
-.live .wall::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 55% 43%,transparent 14%,#080d1f36 68%,#0505129e 100%),radial-gradient(ellipse at 28% 21%,#d7e4ff24,transparent 46%); }
-.shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
-.stage:not(.live) .shade { background:linear-gradient(180deg,#05071105 24%,#05071008 51%,#02030ca6 100%) }
-.stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; box-shadow:0 0 5px #ffffff66,0 0 65px #adceff4a }
+.shade { position:absolute; inset:0; background:rgba(5,8,19,var(--shade,.23)) }
+.stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; outline:1px solid #ffffff23 }
 .stage.mini .shade,.stage.mini .refraction { opacity:0 }
-.stage.mini .art { mask-image:none; object-fit:cover }
-.stage.wide .wall { inset:8.2% 8%; border-radius:calc(1.35 * var(--v)); box-shadow:0 12px 60px #000a }
+.stage.mini .art { object-fit:cover }
+.stage.wide .wall { inset:8.2% 8%; border-radius:calc(1.35 * var(--v)); outline:1px solid #ffffff16 }
 .traffic { position:absolute; top:1.6%; left:1.2%; display:flex; gap:.4vmin; opacity:.84 }
 .traffic button { width:clamp(9px,1.45vmin,18px); aspect-ratio:1; border-radius:50%; background:#ff605c }
 .traffic button:nth-child(2) { background:#ffbd44 }
@@ -847,7 +844,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .artist { opacity:.77; margin-top:.25em; max-width:90%; text-align:center; font-size:clamp(12px,1.65vmin,26px) }
 .transport,.dock { display:flex; align-items:center; gap:.95vmin; justify-content:center }
 .transport { margin-top:1.4vmin }
-.round,.jump,.dock button { border-radius:100px; background:#e5eeff1c; box-shadow:inset 0 0 0 1px #fff1,0 2px 14px #0001; backdrop-filter:blur(19px) saturate(1.25) }
+.round,.jump,.dock button { border-radius:100px; background:#282a34e8; box-shadow:inset 0 0 0 1px #fff1,0 2px 14px #0001; }
 .round,.dock button { width:clamp(27px,4.8vmin,72px); aspect-ratio:1 }
 .transport .play { width:clamp(39px,6.65vmin,98px); background:#e0eaff38 }
 .jump,.dock button[data-do=settings] { gap:.48em; width:auto; aspect-ratio:auto; padding:0 1.05em; font-size:clamp(11px,1.5vmin,21px); height:clamp(29px,4vmin,63px) }
@@ -923,17 +920,17 @@ input[type=range] { cursor:pointer; min-width:0 }
 .tools,.seek,.rail { z-index:5 }
 .tools { position:absolute; top:max(12px,3.6vh); right:2.6vw; display:flex; gap:8px }
 .tools button { width:clamp(32px,4.8vmin,60px); background:#11172970 }
-.seek { position:absolute; display:flex; align-items:center; bottom:3.7%; left:50%; transform:translateX(-50%); width:min(56vw,720px); gap:12px; padding:8px 16px; border-radius:40px; background:#070b1947; backdrop-filter:blur(20px); font-size:12px; font-variant-numeric:tabular-nums }
+.seek { position:absolute; display:flex; align-items:center; bottom:3.7%; left:50%; transform:translateX(-50%); width:min(56vw,720px); gap:12px; padding:8px 16px; border-radius:40px; background:#10121bdd; font-size:12px; font-variant-numeric:tabular-nums }
 .seek input { flex:1; height:4px; accent-color:white }
 .tools,.seek { transition:opacity .32s }
 .sleep .tools:not(:focus-within),.sleep .seek:not(:focus-within) { opacity:0; pointer-events:none }
 .sleep { cursor:none }
 .tools:focus-within,.rail:hover { cursor:auto }
-.fallback { position:absolute; left:50%; top:48%; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; text-align:center; width:max-content; max-width:70%; padding:22px 30px; border-radius:25px; backdrop-filter:blur(26px); background:#12141fc4; box-shadow:0 15px 65px #02071227 }
+.fallback { position:absolute; left:50%; top:48%; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; text-align:center; width:max-content; max-width:70%; padding:22px 30px; border-radius:25px; background:#12141fc4; box-shadow:0 15px 65px #02071227 }
 .fallback small { color:#d8dcec; font-size:14px; margin-top:14px }
 .fallback button { background:#ffffff1f; padding:8px 14px; border-radius:99px; margin-top:14px }
 .panel { position:absolute; top:max(64px,10vh); right:2.6vw; width:min(318px,92vw); max-height:85vh; overflow:auto; z-index:8; color:#fff;
-  background:linear-gradient(130deg,#302f409e,#101324b8),#090c1444; backdrop-filter:blur(28px) saturate(1.45);
+  background:#1a1b29f5;
   box-shadow:inset 0 0 0 1px #ffffff29,0 15px 48px #0004; border-radius:21px; padding:14px 16px; font-size:14px; scrollbar-width:thin }
 .panel header,.panel label,.panel footer { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:34px }
 .panel header { font-size:19px; font-weight:650; letter-spacing:-.03em; margin-bottom:6px }
@@ -971,7 +968,6 @@ input[type=range] { cursor:pointer; min-width:0 }
   .rail .play { width:41px }
   .rail .volume { display:none }
   .seek { width:88vw }
-  .art { mask-image:none }
   .stage.wide .wall { inset:7% }
   .wide .deck { bottom:17% }
 }
@@ -1032,8 +1028,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   const monoCss = `
 .stage[data-theme=mono] {--blue:#62636a;--ice:#eeece5;color:#faf8f1;background:#0c0d10}
 .stage[data-theme=mono] .wall {background:#111216}
-.stage[data-theme=mono].live .wall::after {background:radial-gradient(ellipse at 55% 43%,transparent 14%,#0d0d0d36 68%,#0505059e 100%),radial-gradient(ellipse at 28% 21%,#e4e4e424,transparent 46%)}
-.stage[data-theme=mono].live .shade {background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(12,12,12,var(--shade,.23))}
+.stage[data-theme=mono].live .shade {background:rgba(12,12,12,var(--shade,.23))}
 .stage[data-theme=mono] .bubble.in {--fill:rgba(26,27,31,.97);box-shadow:0 .5em 1.75em #0005,inset 0 0 0 1px #ffffff14}
 .stage[data-theme=mono] .bubble.out {--fill:#515259;background:linear-gradient(153deg,#666870,#474950);box-shadow:0 .5em 1.75em #0006,inset 0 0 0 1px #ffffff24}
 .stage[data-theme=mono] .out .tail {color:#4c4e55}
@@ -1175,10 +1170,6 @@ input[type=range] { cursor:pointer; min-width:0 }
       const w = stage.clientWidth, h = stage.clientHeight;
       if (!w || !h) return;
       bezel.resize(w,h);
-      const width = wall.clientWidth || w, height = wall.clientHeight || h;
-      const left = Math.max(0, (width - height) * 50 / width), fade = Math.min(left, 7);
-      for (const [k, v] of Object.entries({ l: left, l2: left + fade, r2: 100 - left - fade, r: 100 - left }))
-        wall.style.setProperty("--" + k, v + "%");
       fit();
     }
 
