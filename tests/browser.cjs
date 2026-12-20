@@ -76,7 +76,11 @@ const { mkdirSync } = require("node:fs");
     await theme.selectOption("original");
     assert.equal(await page.locator(".stage").getAttribute("data-theme"),"original");
     assert.equal(await page.locator(".edge, .edge-side, .edge-wheel").count(),0);
-    assert.equal(await page.locator("[data-opt=neonEnabled], [data-opt=neonMotion], [data-opt=glow]").count(),0);
+    assert.equal(await page.locator("[data-opt=neonMotion]").count(),0);
+    assert.equal(await page.locator(".v11-bezel").count(),1);
+    await page.locator("[data-opt=neonEnabled]").uncheck();
+    assert.equal(await page.locator(".v11-bezel").isVisible(),false);
+    await page.locator("[data-opt=neonEnabled]").check();
     assert.equal(await page.locator("[data-opt=lyricAnimation]").count(),0);
     assert.equal(await page.locator("[data-opt=lyricMotion]").isChecked(),true);
     await page.locator(".file").setInputFiles({name:"sample.lrc",mimeType:"text/plain",
