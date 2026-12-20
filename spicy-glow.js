@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.4.1
+// VERSION: 1.4.2
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -205,6 +205,11 @@
       [colorValue(opts.neonA),colorValue(opts.neonB,"#31d8ed")];
     return ["#805bff"];
   }
+  function neonGradient(a,b=a) {
+    a=colorValue(a);b=colorValue(b,a);
+    return "conic-gradient(from 0deg,transparent 0deg,"+a+"30 34deg,"+a+"8c 83deg,"+a+
+      " 113deg,#f5f3ff 127deg,"+b+" 147deg,"+b+"ba 173deg,"+b+"46 219deg,transparent 290deg)";
+  }
   function neonPeriod(speed,duration) {
     if(speed==="strong")return 1000/.52;
     if(speed==="ultra")return 1000/.92;
@@ -233,10 +238,10 @@
   function entrance(type,available=Infinity,style="bubble") {
     const map=type==="map", side=type==="in"?-1:1;
     const limit=ms=>Math.max(0,Math.min(ms,available*.82));
-    if(style==="bubble")return {duration:limit(map?365:330),easing:"linear",frames:[
-      {opacity:0,transform:"translate3d("+(side*.24)+"em,"+(map?1.32:1.12)+"em,0) scale(.90,.84)",easing:"cubic-bezier(.18,.74,.25,1)"},
-      {opacity:1,transform:"translate3d(0,-.22em,0) scale(1.034,1.058)",offset:.56,easing:"cubic-bezier(.25,.7,.3,1)"},
-      {opacity:1,transform:"translate3d(0,.055em,0) scale(.997,.983)",offset:.83,easing:"cubic-bezier(.16,.68,.26,1)"},
+    if(style==="bubble")return {duration:limit(map?380:355),easing:"linear",frames:[
+      {opacity:0,transform:"translate3d("+(side*.24)+"em,"+(map?1.44:1.24)+"em,0) scale(.89,.825)",easing:"cubic-bezier(.18,.74,.25,1)"},
+      {opacity:1,transform:"translate3d(0,-.29em,0) scale(1.045,1.071)",offset:.56,easing:"cubic-bezier(.25,.7,.3,1)"},
+      {opacity:1,transform:"translate3d(0,.073em,0) scale(.991,.979)",offset:.83,easing:"cubic-bezier(.16,.68,.26,1)"},
       {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="slide")return {duration:limit(map?550:490),easing:"cubic-bezier(.19,.77,.25,1)",frames:[
@@ -262,7 +267,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -282,11 +287,6 @@
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const motion = () => !(reduced.matches || opts.reduce);
-  const heatStops=Array.from({length:25},(_,i)=>{
-    const t=i/24,p=t-.50,sigma=p<0?.215:.113;
-    const sine=Math.sin(Math.PI*t),heat=Math.min(1,Math.exp(-.5*(p/sigma)**2)*sine**.65+.17*Math.exp(-.5*((t-.22)/.145)**2)*sine);
-    return [t,heat**2*.81,(.09+.88*heat).toFixed(3)];
-  });
   const css = `
 
 :host {
@@ -357,17 +357,25 @@ input[type=range] { cursor:pointer; min-width:0 }
 .dock { position:absolute; bottom:13% }
 .wide .dock { bottom:9.2% }
 .dock button { width:clamp(26px,4.1vmin,60px) }
-.edge {
-  position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:3;
-  opacity:var(--glow,.8); transition:opacity .2s; isolation:isolate;
-  mask-image:linear-gradient(to right,#000,transparent min(12vw,125px)),
-             linear-gradient(to left,#000,transparent min(12vw,125px)),
-             linear-gradient(to bottom,#0009,transparent min(5vh,55px)),
-             linear-gradient(to top,#0009,transparent min(5vh,55px));
+.edge { position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:3;
+  opacity:var(--glow,.8); transition:opacity .18s; isolation:isolate;
+  --neon-a:#805bff; --neon-b:#805bff;
 }
+.edge-side { position:absolute; top:0; bottom:0; width:min(10.7vw,122px); opacity:.84 }
+.edge-side.left { left:0; background:linear-gradient(to right,var(--neon-a),transparent); opacity:.67 }
+.edge-side.right { right:0; background:linear-gradient(to left,var(--neon-b),transparent); opacity:.67 }
+.edge-motion { position:absolute; inset:0; overflow:hidden;
+  mask-image:linear-gradient(to right,#000,transparent min(11vw,120px)),
+             linear-gradient(to left,#000,transparent min(11vw,120px)),
+             linear-gradient(to bottom,#0008,transparent min(4vh,42px)),
+             linear-gradient(to top,#0008,transparent min(4vh,42px));
+}
+@supports not (mask-image:linear-gradient(black,transparent)) { .edge-motion { display:none } }
 .edge-square { position:absolute; left:50%; top:50%; width:var(--edge-diameter,145vmax); aspect-ratio:1;
   transform:translate(-50%,-50%); pointer-events:none }
-.edge-wheel { display:block; width:100%; height:100%; transform:rotate(.21turn); object-fit:fill }
+.edge-wheel { display:block; width:100%; height:100%; transform:rotate(.21turn); opacity:.76 }
+.neon-swatch { display:inline-block; vertical-align:middle; width:1.1em; height:1.1em; border-radius:50%;
+  border:1px solid #ffffff50; margin:0 .2em 0 .15em }
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
@@ -569,7 +577,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         </div>
         <div class="seek"><span class="elapsed"></span><input type="range" min="0" max="1000" aria-label="Position"><span class="duration"></span></div>
       </div>
-      <div class="edge" aria-hidden="true" hidden><div class="edge-square"><img class="edge-wheel" alt="" draggable="false"></div></div>
+      <div class="edge" aria-hidden="true" hidden><span class="edge-side left"></span><span class="edge-side right"></span><div class="edge-motion"><div class="edge-square"><div class="edge-wheel"></div></div></div></div>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
@@ -583,6 +591,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label class="pair-picker" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
           <label class="color-a" hidden>Colour A<input type="color" data-opt="neonA"></label>
           <label class="color-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
+          <small class="neon-colours"><span class="neon-swatch swatch-a"></span><span class="neon-swatch swatch-b"></span> <span class="neon-pair-value"></span></small>
           <label>Glow<input type="range" min="0" max="100" data-opt="glow"></label>
           <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
           <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
@@ -832,38 +841,29 @@ input[type=range] { cursor:pointer; min-width:0 }
       fit();
     }
 
-    // Paint a tiny source *only* when colours change. The compositor rotates it; no canvas redraw per frame.
-    function setNeonTexture() {
-      const palette=neonColors(opts,albumHue), signature=palette.join("/");
+    // Both side colours paint directly in CSS, even if a mask or compositor animation is unavailable.
+    function setNeonPalette() {
+      const [a,b=a]=neonColors(opts,albumHue), signature=a+"/"+b;
       if(signature===textureKey)return;
-      const channels=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16));
-      const a=channels(palette[0]), b=palette[1]?channels(palette[1]):a, hot=[252,250,255];
-      const sprite=document.createElement("canvas");sprite.width=sprite.height=256;
-      const brush=sprite.getContext("2d"); if(!brush)return;
-      const conic=brush.createConicGradient?.(0,128,128);
-      if(conic)for(const [t,mix,alpha] of heatStops) {
-        const phase=palette.length===2 ? (.5+.5*Math.cos((t-.23)*Math.PI*2)) : 0;
-        const glare=palette.length===2?mix*.59:mix;
-        const color=a.map((channel,i)=>{
-          const base=channel+(b[i]-channel)*phase;
-          return Math.round(base+(hot[i]-base)*glare);
-        });
-        conic.addColorStop(t,"rgba("+color.join(",")+","+alpha+")");
-      }
-      brush.fillStyle=conic||palette[0];brush.fillRect(0,0,256,256);
-      wheel.src=sprite.toDataURL();
+      edge.style.setProperty("--neon-a",a);
+      edge.style.setProperty("--neon-b",b);
+      wheel.style.backgroundImage=neonGradient(a,b);
+      $(".swatch-a").style.backgroundColor=a;
+      $(".swatch-b").style.backgroundColor=b;
+      $(".swatch-b").hidden=a===b;
+      $(".neon-pair-value").textContent=a.toUpperCase()+(a===b?"":" + "+b.toUpperCase());
       textureKey=signature;
     }
     function syncNeon(pos,run) {
       const shown=opts.glow>0;
       if(edge.hidden===shown)edge.hidden=!shown;
-      if(shown)setNeonTexture();
+      setNeonPalette();
       const allow=shown&&motion()&&!document.hidden;
       if(!allow){
         if(rotor) { if(shown&&document.hidden&&rotorRun)rotor.pause(); else if(!shown||!motion()){rotor.cancel();rotor=null;} }
         rotorRun=false;dirtyNeonPosition=true;return;
       }
-      if(!wheel.animate)return;
+      if(!wheel.animate||!CSS.supports("mask-image","linear-gradient(black,transparent)"))return;
       const speed=opts.neon, period=neonPeriod(speed,total());
       if(!rotor||speed!==rotorStyle||Math.abs(period-rotorPeriod)>.5) {
         rotor?.cancel();
@@ -1258,10 +1258,11 @@ input[type=range] { cursor:pointer; min-width:0 }
       try { localStorage.setItem(KEY, JSON.stringify(opts)); } catch {}
     }
     function apply(key) {
+      if(["accent","neonA","neonB","neonPair"].includes(key)&&!opts.glow)opts.glow=76;
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
         if (el.type === "checkbox") el.checked = val;
-        else el.value = val;
+        else if(el.dataset.opt!==key||el.value!==String(val))el.value=val;
       }
       $(".clock").hidden = !opts.clock;
       $(".rail").hidden = !opts.rail;
