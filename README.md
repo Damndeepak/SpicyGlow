@@ -2,11 +2,11 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2d8c35c2960269e9b5039259b7c584eaa833f69f/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.10 theme and clean edges
+## v1.5.11 theme and clean edges
 
 In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
@@ -38,6 +38,12 @@ Keep **Cover artwork → Spotify Canvas when available** selected in SpicyGlow t
 
 In the browser test a real MP4 played after the page was reopened. Windows Spotify playback was not verified.
 
+### WebM compatibility fallback
+
+If the player rejects a matched Apple MP4 or it does not advance, SpicyGlow can convert it locally to a silent 360 px / 12 FPS WebM (up to 24 seconds). The first conversion needs an approximately 32 MB download of the checksum-verified [single-threaded FFmpeg.wasm core](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10) from jsDelivr. No album or video is uploaded to the CDN. One background worker runs at a time, stops on album changes, and keeps up to three results in memory for the session. Lyrics and any Spotify Canvas stay available while it prepares. No additional PowerShell window, local service, or account is required. If the player's security policy blocks the worker or the Apple source is unavailable, it keeps other artwork.
+
+Tested in Chromium with native MP4 support deliberately reported as unavailable: Post Malone's public Apple clip was converted and the WebM advanced behind the lyrics. Actual Windows Spotify compatibility is not yet verified.
+
 The older NopXx helper is no longer used by this release. Close its window if one is still running.
 
 ## Install from Spicetify Marketplace
@@ -46,7 +52,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.10 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.11 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -61,11 +67,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2d8c35c2960269e9b5039259b7c584eaa833f69f/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '38b5fb3ee4c12d3fe22643d9ed58606f9106bf3fd23ddf04f0b3996de5c57ec7') {
-            throw 'The download did not match v1.5.10. Nothing installed.'
+        if ($hash -ne '28a43955d9c391ab2e05036ac6eb13b382cff2c66b964587565792de7d082491') {
+            throw 'The download did not match v1.5.11. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -83,7 +89,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/8fdb0da031127fd1220a1142b5b5179abf46a6d2/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/2d8c35c2960269e9b5039259b7c584eaa833f69f/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
