@@ -66,6 +66,8 @@ const { mkdirSync } = require("node:fs");
     assert.equal(await page.locator("[data-opt=coverBlur]").count(),0);
     assert.equal(await page.locator("img.back").count(),0);
     assert.equal(await page.locator(".canvas-mirror").isVisible(),false);
+    assert.equal(await page.locator("[data-opt=m8Fallback]").isChecked(),false);
+    assert.equal(await page.locator("[data-opt=canvasFrame]").inputValue(),"trim");
     const theme = page.locator("[data-opt=theme]");
     const artSrc = await page.locator(".art").getAttribute("src");
     assert.equal(await theme.inputValue(),"original");

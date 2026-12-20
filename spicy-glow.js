@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.5
+// VERSION: 1.5.6
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -191,6 +191,24 @@
       -4.1*wave(30,.9),-2.55*wave(24,.8),1.23+.033*wave(26),
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
   }
+  function canvasFraming(mode,extra,x,y) {
+    if(!["fill","fit","trim"].includes(mode))mode="fill";
+    if(mode==="fit")return {mode,zoom:1,x:50,y:50,panX:0,panY:0};
+    const zoom=((mode==="trim"?128:100)+clamp(Number.isFinite(extra)?extra:0,0,100))/100;
+    x=clamp(Number.isFinite(x)?x:50,0,100);y=clamp(Number.isFinite(y)?y:50,0,100);
+    return {mode,zoom,x,y,panX:(50-x)*(zoom-1),panY:(50-y)*(zoom-1)};
+  }
+  function canvasDriftScale(w,h,x,y,tilt,scale) {
+    if(!(w>0&&h>0))return scale;
+    const angle=tilt*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    const dx=w*x/100,dy=h*y/100;
+    // Inverse the translation and rotation at the viewport corners. Keep
+    // aspect ratio intact while preventing drift from revealing the wall.
+    return Math.max(scale,
+      Math.abs(c)+Math.abs(s)*h/w+2*Math.abs(c*dx+s*dy)/w+.0005,
+      Math.abs(c)+Math.abs(s)*w/h+2*Math.abs(-s*dx+c*dy)/h+.0005);
+  }
+
   function lyricWidths(value) {
     const pct=clamp(Number.isFinite(value)?value:110,85,135), delta=(pct-100)/100;
     return {pct, letter:-.03+.18*delta, word:.28*delta, room:delta*19};
@@ -451,6 +469,165 @@
     return {step,close(){closed=true;clear();}};
   }
 
+
+  const ART_PROVIDER="https://artwork.m8tec.top";
+  const artIdentity=x=>String(x||"").normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
+  function strictM8tecMatch(data, artist, album) {
+    if(!data||!artIdentity(album)||!artIdentity(artist)||
+      artIdentity(data.album)!==artIdentity(album)||artIdentity(data.artist)!==artIdentity(artist))return "";
+    return appleArtworkURL(data.url,"m3u8");
+  }
+  function appleArtworkURL(value,type,base) {
+    if(typeof value!=="string"||value.length>512)return "";
+    try{
+      const u=new URL(value,base);
+      if(u.origin!=="https://mvod.itunes.apple.com"||u.username||u.password||u.search||u.hash||
+        !/^\/itunes-assets\/HLS(?:Music|Video)\d+\/[a-z0-9/._-]+$/i.test(u.pathname)||
+        !u.pathname.toLowerCase().endsWith("."+type))return "";
+      return u.href;
+    }catch{return "";}
+  }
+  function artworkVariant(master,base,light=false) {
+    if(typeof master!=="string"||master.length>65000||!master.startsWith("#EXTM3U")||
+      /#EXT-X-(?:SESSION-)?KEY\b/i.test(master))return "";
+    const lines=master.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), accepted=[];
+    for(let i=0;i<lines.length-1;i++){
+      const line=lines[i];
+      if(!line.startsWith("#EXT-X-STREAM-INF:")||!/\bCODECS="avc1\.[a-f0-9]+"/i.test(line))continue;
+      const res=line.match(/\bRESOLUTION=(\d+)x(\d+)(?=,|$)/);
+      const bw=Number(line.match(/(?:[:,])BANDWIDTH=(\d+)/)?.[1]||0);
+      if(!res||res[1]!==res[2]||Number(res[1])>(light?486:768)||!bw||bw>3_000_000)continue;
+      const url=appleArtworkURL(lines[i+1],"m3u8",base);
+      if(url)accepted.push({url,size:Number(res[1]),bw});
+    }
+    accepted.sort((a,b)=>b.size-a.size||a.bw-b.bw);
+    return accepted[0]?.url||"";
+  }
+  function singlePublicArtworkMedia(media,base) {
+    if(typeof media!=="string"||media.length>40000||!media.startsWith("#EXTM3U")||
+      /#EXT-X-(?:(?:SESSION-)?KEY|DISCONTINUITY|GAP|PART)\b/i.test(media)||
+      !/^#EXT-X-ENDLIST\s*$/m.test(media))return "";
+    const lines=media.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const map=lines.find(x=>x.startsWith("#EXT-X-MAP:"));
+    const file=appleArtworkURL(map?.match(/(?:[: ,])URI="([^"]+)"/)?.[1],"mp4",base);
+    const size=Number(map?.match(/\bBYTERANGE="(\d+)@0"/)?.[1]||0);
+    if(!file||!size||size>100_000||lines.filter(x=>x.startsWith("#EXT-X-MAP:")).length!==1)return "";
+    let end=size,total=0, count=0, range=null, time=null;
+    for(const line of lines){
+      if(line.startsWith("#EXTINF:")){
+        if(time!==null||range)return "";
+        time=Number(line.slice(8).split(",")[0]);if(!(time>0&&time<=12))return "";
+      }else if(line.startsWith("#EXT-X-BYTERANGE:")){
+        const m=line.match(/^#EXT-X-BYTERANGE:(\d+)@(\d+)$/);
+        if(time===null||!m||range)return "";
+        range=[Number(m[1]),Number(m[2])];
+      }else if(!line.startsWith("#")){
+        if(time===null||!range||!range[0]||range[1]!==end||appleArtworkURL(line,"mp4",base)!==file)return "";
+        total+=time;end+=range[0];count++;
+        if(count>40||total>45||end>12_000_000)return "";
+        range=null;time=null;
+      }
+    }
+    return count>0&&range===null&&time===null?file:"";
+  }
+  async function resolveM8tec(artist,album,light,signal,fetcher=fetch) {
+    const address=new URL("/api/v1/artwork/search",ART_PROVIDER);
+    address.searchParams.set("artist",artist);address.searchParams.set("album",album);
+    const get=url=>fetcher(url,{signal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    const metadata=await get(address.href);
+    if(metadata.status===404)return "";
+    if(!metadata.ok)throw Error("Artwork lookup failed");
+    const raw=await metadata.text();
+    if(raw.length>16000)return "";
+    const root=strictM8tecMatch(JSON.parse(raw),artist,album);
+    if(!root)return "";
+    const master=await get(root);
+    if(!master.ok)throw Error("Artwork video playlist unavailable");
+    const chosen=artworkVariant(await master.text(),root,light);
+    if(!chosen)return "";
+    const variant=await get(chosen);
+    if(!variant.ok)throw Error("Artwork video variant unavailable");
+    return singlePublicArtworkMedia(await variant.text(),chosen);
+  }
+  function mountM8tec(video,notify){
+    const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
+    let due=0,lastState="",lastTime=NaN, playing=false, closed=false;
+    function note(state){
+      if(state!==lastState){lastState=state;notify(state);}
+    }
+    function detach(){
+      const attached=!!source;
+      epoch++;source="";lastTime=NaN;video.hidden=true;
+      if(attempt){attempt.abort();attempt=null;}
+      clearTimeout(timer);
+      if(attached){video.pause();video.removeAttribute("src");video.load();}
+    }
+    function observe(){
+      if(!source||!playing||video.readyState<2||video.error||video.mediaKeys)return;
+      const t=video.currentTime;
+      if(!Number.isFinite(t))return;
+      if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){video.hidden=false;note("ready");}
+      lastTime=t;
+    }
+    function failed(){
+      if(source&&video.error){detach();note("error");}
+    }
+    function play(){
+      const version=epoch;
+      Promise.resolve(video.play()).catch(()=>{
+        if(version===epoch&&playing){detach();note("error");}
+      });
+    }
+    function load(url){
+      if(closed)return;
+      source=url;video.muted=true;video.loop=true;video.src=url;note("loading");if(playing)play();
+      clearTimeout(timer);
+      const version=epoch;
+      timer=setTimeout(()=>{
+        if(version===epoch&&playing&&video.hidden){detach();note("error");}
+      },4500);
+    }
+    video.addEventListener("timeupdate",observe);
+    video.addEventListener("error",failed);
+    function step(item,running,eligible,light,now){
+      if(closed)return;
+      const toggled=playing!==running;
+      playing=running;
+      const meta=item?.metadata||{};
+      const album=String(meta.album_title||"").trim().slice(0,240);
+      const artist=String(meta.album_artist_name||meta.artist_name||"").trim().slice(0,180);
+      const next=spotifyTrackUri.test(item?.uri||"")&&artist&&album?artIdentity(artist)+"\n"+artIdentity(album):"";
+      if(next!==key){detach();key=next;sent="";due=0;}
+      if(!eligible||!key){if(source||attempt)detach();sent="";due=0;note("off");return;}
+      if(!running){if(toggled&&source)video.pause();return;}
+      if(source){if(toggled)play();return;}
+      if(attempt||sent===key)return;
+      if(!due){due=now+1250;note("waiting");return;}
+      if(now<due)return;
+      sent=key;
+      if(history.has(key)){
+        const remembered=history.get(key);
+        if(remembered)load(remembered);else note("none");
+        return;
+      }
+      const controller=new AbortController(), version=epoch, wanted=key;
+      attempt=controller;note("search");
+      timer=setTimeout(()=>controller.abort(),5000);
+      resolveM8tec(artist,album,light,controller.signal).then(url=>{
+        if(version!==epoch||closed||key!==wanted)return;
+        attempt=null;clearTimeout(timer);
+        if(history.size>=32)history.delete(history.keys().next().value);
+        history.set(wanted,url);
+        if(url)load(url);else note("none");
+      }).catch(()=>{
+        if(version!==epoch||closed)return;
+        attempt=null;clearTimeout(timer);note("error");
+      });
+    }
+    return{step,close(){
+      closed=true;detach();video.removeEventListener("timeupdate",observe);video.removeEventListener("error",failed);
+    }};
+  }
 
   // Keep the compositor work to the four edge strips. The interior stays transparent;
   // phase, asymmetric bloom and angular perimeter geometry match the old conic sweep.
@@ -871,14 +1048,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, mountM8tec };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, canvasFrame:"trim", canvasZoom:0, canvasX:50, canvasY:41, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
@@ -892,6 +1069,8 @@
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   if (!["spotify","photo"].includes(opts.artSource)) opts.artSource="spotify";
+  if(!["fill","fit","trim"].includes(opts.canvasFrame))opts.canvasFrame="fill";
+  for(const key of ["canvasZoom","canvasX","canvasY"])opts[key]=clamp(Number.isFinite(opts[key])?opts[key]:defaults[key],0,100);
   if(!["art","ice","custom","mix"].includes(opts.bezelAccent))opts.bezelAccent="art";
   if(!["normal","strong","ultra"].includes(opts.neon))opts.neon="normal";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -927,10 +1106,12 @@ input[type=range] { cursor:pointer; min-width:0 }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1.024)) }
 .stage.mini .cover-video { transform:scale(var(--art-scale,1.015)) }
-.cover-video.local { object-fit:contain; opacity:1; filter:none;
- 
-  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--art-scale,1)) }
-.stage.mini .cover-video.local { object-fit:contain }
+.stage .cover-video.canvas-visual {
+  object-fit:cover; object-position:var(--canvas-focus-x,50%) var(--canvas-focus-y,50%); opacity:1;
+  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1))
+    translate3d(var(--canvas-pan-x,0%),var(--canvas-pan-y,0%),0) scale(var(--canvas-frame-zoom,1));
+}
+.stage[data-canvas-frame="fit"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
 .wall.playing-cover .art { visibility:hidden }
 .art { object-fit:contain; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
@@ -1151,7 +1332,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video local canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><video class="cover-video canvas-visual m8-art" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -1186,6 +1367,10 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
           <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
+          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
+          <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
+          <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
+          <label class="canvas-frame-detail">Vertical framing<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
           ${check("neonEnabled","Neon glow")}
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
@@ -1201,6 +1386,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","M8TEC album art fallback")}<small>When Spotify has no usable Canvas, sends album and artist names to M8TEC to look for an exact animated cover.</small><small class="m8-status" role="status"></small></fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
@@ -1221,14 +1407,20 @@ input[type=range] { cursor:pointer; min-width:0 }
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
     const thread=$(".conversation"), bezel=makeV11Bezel($(".v11-bezel"),S,opts);
-    const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status");
+    const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
+    let nativeState="off", altState="off";
+    const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready");
+    const m8Module=mountM8tec($(".m8-art"),state=>{
+      altState=state;showArt();
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:"Checking M8TEC for this album…",loading:"Loading animated album cover…",ready:"Animated album cover · M8TEC",none:"M8TEC: no exact animated cover for this album",error:"M8TEC artwork unavailable in this player"})[state]||"";
+    });
     const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
     const coverModule=coverPreview || mountNativeCanvas($(".canvas-mirror"),state=>{
-      wall.classList.toggle("playing-cover",state==="ready");
+      nativeState=state;showArt();
       coverStatus.textContent=({unavailable:"Open Spotify’s Now Playing panel · showing artwork",panel:"Now Playing panel found, but no compatible Canvas video is exposed · showing artwork",loading:"Waiting for Canvas motion…",recovering:"Restarting the public Spotify Canvas video…",stalled:"Canvas stopped moving in Spotify · showing artwork",
         ready:"Spotify Canvas playing",off:"Showing original artwork"})[state];
     },document,()=>P.data?.item?.uri||"",coverVideo);
-    coverVideo.classList.toggle("local",!coverPreview);
+    coverVideo.classList.add("canvas-visual");
     const previouslyFocused = document.activeElement;
     document.body.appendChild(host);
     stage.focus({ preventScroll: true });
@@ -1260,6 +1452,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastRefresh=NaN;budget.elapsed=0;budget.frames=0;budget.misses=0;budget.bad=0;budget.good=0;
     }
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
+    let canvasWidth=0,canvasHeight=0;
     const animations = new Set();
 
     function animate(node, frames, duration, easing = "cubic-bezier(.2,.8,.21,1)", delay = 0) {
@@ -1278,6 +1471,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       const w = stage.clientWidth, h = stage.clientHeight;
       if (!w || !h) return;
       bezel.resize(w,h);
+      const cw=wall.clientWidth||w,ch=wall.clientHeight||h;
+      if(cw!==canvasWidth||ch!==canvasHeight){canvasWidth=cw;canvasHeight=ch;updateCover(msNow(),true);}
       fit();
     }
 
@@ -1574,10 +1769,14 @@ input[type=range] { cursor:pointer; min-width:0 }
       wall.style.setProperty("--art-y",y.toFixed(3)+"%");
       wall.style.setProperty("--art-scale",scale.toFixed(5));
       wall.style.setProperty("--art-rot",tilt.toFixed(3)+"deg");
+      const canvasScale=enabled?canvasDriftScale(canvasWidth,canvasHeight,x,y,tilt,scale):1;
+      wall.style.setProperty("--canvas-drift-scale",canvasScale.toFixed(5));
     }
     function videoStep(){
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
-      coverModule.step(P.data?.item?.uri||"",playing(),opts.artSource==="spotify"&&motion()&&!document.hidden,performance.now());
+      const item=P.data?.item, run=playing(), allow=opts.artSource==="spotify"&&motion()&&!document.hidden, now=performance.now();
+      coverModule.step(item?.uri||"",run,allow,now);
+      m8Module.step(item,run,allow&&opts.m8Fallback&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now);
     }
     function scheduleFrame() {
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
@@ -1626,6 +1825,17 @@ input[type=range] { cursor:pointer; min-width:0 }
       try { localStorage.setItem(KEY, JSON.stringify(opts)); } catch {}
     }
     function apply(key) {
+      if(!key||["artSource","canvasFrame","canvasZoom","canvasX","canvasY"].includes(key)){
+        const frame=canvasFraming(opts.canvasFrame,opts.canvasZoom,opts.canvasX,opts.canvasY);
+        stage.dataset.canvasFrame=frame.mode;
+        wall.style.setProperty("--canvas-frame-zoom",String(frame.zoom));
+        wall.style.setProperty("--canvas-focus-x",frame.x+"%");wall.style.setProperty("--canvas-focus-y",frame.y+"%");
+        wall.style.setProperty("--canvas-pan-x",frame.panX.toFixed(3)+"%");wall.style.setProperty("--canvas-pan-y",frame.panY.toFixed(3)+"%");
+        $(".canvas-zoom-value").textContent=Math.round(frame.zoom*100)+"%";
+        $(".canvas-frame-control").hidden=opts.artSource==="photo";
+        $(".m8-settings").hidden=opts.artSource==="photo";
+        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit";
+      }
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
         if (el.type === "checkbox") el.checked = val;
@@ -1662,7 +1872,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         renderLyrics(msNow());
       }
       if (!motion()) for (const a of animations) a.cancel();
-      if(!key || key==="artSource" || key==="reduce") videoStep();
+      if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback") videoStep();
       if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
       if(!key||["reduce","renderMode","theme","neon","neonEnabled","glow","bezelAccent","neonPair","neonA","neonB"].includes(key)){bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);wakeFrame();}
     }
@@ -1795,7 +2005,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
       P.removeEventListener?.("onplaypause",update);
-      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); bezel.close(); coverModule?.close();
+      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); bezel.close(); coverModule?.close(); m8Module.close();
       for (const anim of animations) anim.cancel();
       if (document.fullscreenElement === host) document.exitFullscreen?.().catch(() => {});
       host.remove();
