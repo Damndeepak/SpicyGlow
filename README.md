@@ -2,11 +2,11 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/1c9b0e95954f63c4af5a2252007258260a7847c0/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.13 theme and clean edges
+## v1.5.14 theme and clean edges
 
 In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
@@ -24,7 +24,7 @@ The browser fixture verified pixel changes while the native frame callback was u
 
 ### Canvas framing and optional album motion
 
-**Settings → Canvas framing** controls the visible image, not the video source. **Fill Screen** is the default with upper-weighted framing and no extra zoom. It keeps more of the upper part of a portrait clip; it does not detect faces. Existing custom framing is preserved. **Trim Frame** crops farther inward without stretching. Use **Extra zoom**, **Horizontal framing** and **Vertical framing** if a particular video's border is baked in. **Fill Screen** uses a simpler edge-to-edge crop and **Fit Whole** shows the original full frame, including any margins. Existing lyrics and neon are unchanged; no side blur is added.
+**Settings → Canvas framing** controls the visible image, not the video source. **Keep Top · crop bottom** is the new default. It fits the source width without stretching, starts at the exact top, and clips only the overflow at the bottom. This disables framing drift and zoom. Video that needs more space below can use **Full Video + Colour Fill** instead. This is not face detection and cannot recover parts missing from the source. Existing custom framing is preserved. **Trim Frame** crops farther inward without stretching. Use **Extra zoom**, **Horizontal framing** and **Vertical framing** if a particular video's border is baked in. **Fill Screen** uses a simpler edge-to-edge crop and **Fit Whole** shows the original full frame, including any margins. Existing lyrics and neon are unchanged; no side blur is added.
 
 **Apple Music motion artwork (auto)** is optional and off by default. Enable it once in **Settings**. SpicyGlow looks up the exact album in Apple's public iTunes catalog, then uses [M8TEC's public resolver](https://artwork.m8tec.top/) to locate the publicly playable Apple Music motion file. The artwork video loads directly from Apple. No NopXx process, script window, Node.js, manual download, or Spicy Lyrics backend is involved. The public lookup sees artist and album names or the matching public album link, not Spotify credentials or play history.
 
@@ -65,7 +65,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.13 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.14 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -80,11 +80,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/1c9b0e95954f63c4af5a2252007258260a7847c0/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne 'd8c3f990eb46a33b174aa6d97362954977f7633428e157c15040c5ff0c1d7067') {
-            throw 'The download did not match v1.5.13. Nothing installed.'
+        if ($hash -ne '5266a23ff3d85c965dcd563fd749ee9e78b58fd0fbd68842f937776819d8e002') {
+            throw 'The download did not match v1.5.14. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -102,7 +102,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/7542f77981a9b494d75bb353587ae1c7191af5e9/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/1c9b0e95954f63c4af5a2252007258260a7847c0/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
