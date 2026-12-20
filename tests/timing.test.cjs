@@ -196,3 +196,11 @@ test("Neon gradients contain both user colours and degrade invalid values safely
   assert.match(sunset,/#ff4d73/); assert.match(sunset,/#ffb057/);
   assert.match(neonGradient("invalid"),/#805bff/);
 });
+
+test("normal neon corrects signed phase drift gently even across a lap boundary",()=>{
+  const {neonPhaseCorrection: correction}=require("../spicy-glow.js");
+  assert.deepEqual(correction(12000,2000,5000),{phase:2000,rate:1});
+  assert.deepEqual(correction(10,4995,5000),{phase:10,rate:1});
+  assert.equal(correction(55,4950,5000).rate,1.035);
+  assert.equal(correction(4950,55,5000).rate,.965);
+});
