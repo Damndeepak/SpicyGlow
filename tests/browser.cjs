@@ -93,18 +93,24 @@ const { mkdirSync } = require("node:fs");
     await page.locator("[data-opt=neonEnabled]").check();
     assert.equal(await page.locator("[data-opt=lyricAnimation]").count(),0);
     assert.equal(await page.locator("[data-opt=lyricMotion]").isChecked(),true);
-    await page.locator(".file").setInputFiles({name:"sample.lrc",mimeType:"text/plain",
+    await page.getByText("Advanced settings",{exact:true}).click();
+    await page.getByText("Lyrics and motion",{exact:true}).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"),page.getByRole("button",{name:"Open LRC"}).click()]);
+    await chooser.setFiles({name:"sample.lrc",mimeType:"text/plain",
       buffer:Buffer.from("[00:00]<00:00>Hello <00:02>world\n[00:08]End")});
     await seek(900);
-    await visible(".kinetic-word.read");
-    assert.equal(await page.locator(".kinetic-word.read").count(),1);
+    await page.waitForFunction(() => {
+      const root=document.querySelector("#spicy-glow").shadowRoot;
+      const words=root.querySelectorAll(".kinetic-word.read");
+      return root.querySelector(".source").textContent.includes("Local LRC") && words.length===1 && words[0].textContent.trim()==="Hello";
+    });
     await seek(2600);
     await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".kinetic-word.read").length === 2);
     await seek(30);
     await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".kinetic-word.read").length === 1);
-    assert.equal(await page.locator("[data-opt=lyricMotion]").isVisible(),false);
-    await page.getByText("Advanced settings",{exact:true}).click();
-    await page.getByText("Lyrics and motion",{exact:true}).click();
+    assert.equal(await page.locator(".panel").isVisible(),false);
+    await page.keyboard.press("s");
+    await visible(".panel");
     await page.locator("[data-opt=lyricMotion]").uncheck();
     await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelectorAll(".kinetic-word.read").length === 2);
     await page.locator("[data-opt=lyricMotion]").check();
