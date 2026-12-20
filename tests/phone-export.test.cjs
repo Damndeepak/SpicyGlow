@@ -2,10 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {phoneClipSettings,phoneClipArgs,phoneFramePacing,phoneEncoderPacing} = require("../spicy-glow.js");
 
-test("phone MP4 caps 4K size at 1080p and defaults to 60 FPS without changing orientation", () => {
-  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:60});
-  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:60});
-  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:60});
+test("phone MP4 caps 4K size at 1080p and defaults to 45 FPS without changing orientation", () => {
+  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:45});
+  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:45});
+  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:45});
 });
 test("phone encoder uses H.264, 4:2:0, silent AAC and a progressive MP4 container", () => {
   const args=phoneClipArgs("capture","4.250",60);
@@ -33,4 +33,16 @@ test("does not treat a 30 FPS stream, a long freeze or padded encode as smooth 6
   assert.equal(phoneEncoderPacing({out:180,duplicate:2}),true);
   assert.equal(phoneEncoderPacing({out:180,duplicate:90}),false);
   assert.equal(phoneEncoderPacing(null),false);
+});
+
+test("balanced 45 FPS accepts the measured 47–48 FPS source and rejects a slow or frozen source", () => {
+  const args=phoneClipArgs("capture","4.500",45);
+  assert.equal(args[args.indexOf("-vf")+1],"fps=45,format=yuv420p");
+  assert.equal(args[args.indexOf("-level:v")+1],"4.2");
+  assert.equal(args[args.indexOf("-g")+1],"90");
+  assert.equal(phoneFramePacing(470,10000,42,45),true);
+  assert.equal(phoneFramePacing(480,10000,42,45),true);
+  assert.equal(phoneFramePacing(430,10000,42,45),false);
+  assert.equal(phoneFramePacing(480,10000,130,45),false);
+  assert.equal(phoneFramePacing(480,10000,42,60),false);
 });

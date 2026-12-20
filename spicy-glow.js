@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.21
+// VERSION: 1.5.22
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -579,17 +579,24 @@
     }
     return urls.size===1?[...urls][0]:"";
   }
-  async function resolveAppleMotion(artist,album,light,signal,fetcher=fetch){
-    const search=new URL("https://itunes.apple.com/search");
-    for(const [key,value] of [["term",artist+" "+album],["entity","album"],["limit","8"],["country","US"]])search.searchParams.set(key,value);
+  async function resolveAppleMotion(artist,album,light,signal,fetcher=fetch,locale=globalThis.navigator?.language){
+    let region="US";
+    try{region=new Intl.Locale(locale||"en-US").region||"US";}catch{}
+    const countries=/^[A-Z]{2}$/.test(region)&&region!=="US"?[region,"US"]:["US"];
     let exact="";
-    try {
-      const timeout=AbortSignal.timeout(4500);
-      const reqSignal=typeof AbortSignal.any==="function"&&signal?AbortSignal.any([signal,timeout]):(signal||timeout);
-      const res=await fetcher(search.href,{signal:reqSignal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
-      if(res.ok){const raw=await res.text();if(raw.length<=64000)exact=exactAppleAlbum(JSON.parse(raw),artist,album);}
-    }catch{if(signal?.aborted)throw Error("Artwork lookup cancelled");}
-    return resolveM8tec(artist,album,light,signal,fetcher,exact);
+    for(const country of countries){
+      const search=new URL("https://itunes.apple.com/search");
+      for(const [key,value] of [["term",artist+" "+album],["entity","album"],["limit","8"],["country",country]])search.searchParams.set(key,value);
+      try {
+        const timeout=AbortSignal.timeout(countries.length>1?2300:4500);
+        const reqSignal=typeof AbortSignal.any==="function"&&signal?AbortSignal.any([signal,timeout]):(signal||timeout);
+        const res=await fetcher(search.href,{signal:reqSignal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+        if(res.ok){const raw=await res.text();if(raw.length<=64000)exact=exactAppleAlbum(JSON.parse(raw),artist,album);}
+        if(exact)break;
+      }catch{if(signal?.aborted)throw Error("Artwork lookup cancelled");}
+    }
+    const byURL=await resolveM8tec(artist,album,light,signal,fetcher,exact);
+    return byURL||!exact?byURL:resolveM8tec(artist,album,light,signal,fetcher);
   }
   async function resolveNopxx(artist,album,light,signal,fetcher=fetch) {
     const address=new URL("http://127.0.0.1:47631/artwork");
@@ -828,20 +835,23 @@
     "720-vertical":[720,1280,12_000_000],"1080-vertical":[1080,1920,24_000_000],"2160-vertical":[2160,3840,52_000_000],
     "1080-desktop":[1920,1080,24_000_000],"2160-desktop":[3840,2160,52_000_000]
   };
-  function phoneClipSettings(quality,fps=60){
-    return {quality:quality==="2160-vertical"?"1080-vertical":quality==="2160-desktop"?"1080-desktop":quality,fps:fps===30?30:60};
+  function clipFPS(fps){return fps===30||fps===60?fps:45;}
+  function phoneClipSettings(quality,fps=45){
+    return {quality:quality==="2160-vertical"?"1080-vertical":quality==="2160-desktop"?"1080-desktop":quality,fps:clipFPS(fps)};
   }
   function phoneClipArgs(input,seconds,fps){
-    const fast=fps===60;
+    fps=fps===30||fps===60?fps:45;
+    const fast=fps>=45;
     return ["-nostdin","-loglevel","verbose","-threads","1","-i",input,"-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
       "-map","0:v:0","-map","1:a:0","-sn","-dn","-shortest","-t",seconds,
-      "-vf","fps="+(fast?60:30)+",format=yuv420p","-c:v","libx264","-threads","1","-preset","veryfast","-crf","17",
-      "-profile:v","high","-level:v",fast?"4.2":"4.1","-maxrate",fast?"18M":"14M","-bufsize","24M","-g",fast?"120":"60",
+      "-vf","fps="+fps+",format=yuv420p","-c:v","libx264","-threads","1","-preset","veryfast","-crf","17",
+      "-profile:v","high","-level:v",fast?"4.2":"4.1","-maxrate",fast?"18M":"14M","-bufsize","24M","-g",String(fps*2),
       "-bf","0","-flags","+cgop","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709",
       "-c:a","aac","-b:a","128k","-use_editlist","0","-movflags","+faststart","-y","clip.mp4"];
   }
-  function phoneFramePacing(count,elapsedMs,largestGap){
-    return elapsedMs>0 && count/elapsedMs*1000>=54 && largestGap<=100;
+  function phoneFramePacing(count,elapsedMs,largestGap,fps=60){
+    const minimum=fps===45?44:54;
+    return elapsedMs>0 && count/elapsedMs*1000>=minimum && largestGap<=100;
   }
   function phoneEncoderPacing(stats){
     return !!stats&&stats.out>0&&stats.duplicate<=Math.max(2,Math.floor(stats.out*.08));
@@ -862,7 +872,7 @@
         m.setTimeout(300000);
         m.exec(...phoneClipArgs("capture",data.seconds,data.fps));
         if(m.ret!==0)throw Error("MP4 encoding failed");
-        if(data.fps===60&&!phoneEncoderPacing(stats)){self.postMessage({pacing:true});return;}
+        if(data.fps>=45&&!phoneEncoderPacing(stats)){self.postMessage({pacing:true});return;}
         const bytes=m.FS.readFile("clip.mp4");
         if(bytes.byteLength<64||bytes.byteLength>100*1024*1024||
           String.fromCharCode(...bytes.subarray(4,8))!=="ftyp")throw Error("Invalid MP4 output");
@@ -891,7 +901,7 @@
         signal.addEventListener("abort",abort,{once:true});
         w.onerror=()=>done(Error("Phone MP4 encoder unavailable in this Spotify build."));
         w.onmessage=({data})=>{
-          if(data.pacing)done(Error("The encoder dropped too many frames for smooth 60 FPS. Try 720p at 60 FPS and keep Spotify in the foreground."));
+          if(data.pacing)done(Error("Not enough fresh frames for a smooth "+fps+" FPS MP4. Try "+(fps===60?"45":"30")+" FPS and keep Spotify visible."));
           else if(!(data.output instanceof ArrayBuffer))done(Error("Phone MP4 could not be encoded. Try 720p."));
           else done(null,new Blob([data.output],{type:"video/mp4"}));
         };
@@ -925,6 +935,15 @@
     const cw=clamp(rect.width*fx,0,w-x),ch=clamp(rect.height*fy,0,h-y);
     if(!(cw>0&&ch>0))throw Error("The SpicyGlow view is outside the capture.");
     return [x,y,cw,ch];
+  }
+  function clipCleanRegion(region,w,h){
+    // Leave an inset for fractional layout positions and video texture filtering.
+    // Fill the integer destination without exposing any pixels outside the stage.
+    const [x,y,cw,ch]=region;
+    const inset=Math.min(2,cw/16,ch/16);
+    const safeW=cw-2*inset,safeH=ch-2*inset,aspect=w/h;
+    const sw=Math.min(safeW,safeH*aspect),sh=sw/aspect;
+    return [x+(cw-sw)/2,y+(ch-sh)/2,sw,sh];
   }
   function clipMimeOptions(format,Recorder){
     const webm=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"];
@@ -1035,7 +1054,7 @@
       if(document.fullscreenElement!==host){status("Sharing is ready. Press F for fullscreen, reopen Settings, then Capture Clip.");return;}
       const phone=format==="phone";
       if(phone)({quality,fps}=phoneClipSettings(quality,fps));
-      const freshFrames=phone&&fps===60;
+      const freshFrames=phone&&fps>=45;
       const mimes=clipMimeOptions(phone?"auto":format,MediaRecorder);
       if(!mimes.length){status("That recording format is not supported here. Try Auto or WebM.");return;}
       const trackID=windowID();
@@ -1060,7 +1079,7 @@
         first.addEventListener("ended",sourceLost,{once:true});
         video=document.createElement("video");
         if(freshFrames&&typeof video.requestVideoFrameCallback!=="function")
-          throw Error("This Spotify build cannot check 60 FPS window capture. Use 30 FPS or update the desktop app.");
+          throw Error("This Spotify build cannot check high-frame-rate window capture. Use 30 FPS or update the desktop app.");
         video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([first]);
         await video.play();
         await waitFor(()=>video.videoWidth>0,3000,signal,"The shared window did not provide video.");
@@ -1099,17 +1118,16 @@
         const sourceWidth=video.videoWidth,sourceHeight=video.videoHeight;
         const [w,h,videoBitsPerSecond]=clipSizes[quality];
         canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+        const clean=clipCleanRegion(origin,w,h);
         const ctx=canvas.getContext("2d",{alpha:false});
         if(!ctx)throw Error("The export canvas is unavailable.");
         ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
-        const scale=Math.min(w/origin[2],h/origin[3]),fw=origin[2]*scale,fh=origin[3]*scale;
-        ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);
-        const fill=()=>ctx.drawImage(video,...origin,(w-fw)/2,(h-fh)/2,fw,fh);
+        const fill=()=>ctx.drawImage(video,...clean,0,0,w,h);
         fill();
         output=canvas.captureStream(0);
         let explicit=output.getVideoTracks()[0];
         if(freshFrames&&typeof explicit?.requestFrame!=="function")
-          throw Error("This Spotify build cannot record frame-by-frame at 60 FPS. Use 30 FPS or update the desktop app.");
+          throw Error("This Spotify build cannot record frame-by-frame at "+fps+" FPS. Use 30 FPS or update the desktop app.");
         if(typeof explicit?.requestFrame!=="function"){
           explicit?.stop();output=canvas.captureStream(fps);explicit=null;
         }
@@ -1176,15 +1194,15 @@
         if(!reached)throw Error("Spotify did not reach the end time.");
         const captureElapsed=performance.now()-startWall;
         const verifiedFps=Math.round(presented/Math.max(.001,captureElapsed/1000));
-        if(freshFrames&&!phoneFramePacing(presented,captureElapsed,maxFreshGap))
-          throw Error("Window shared about "+verifiedFps+" FPS or paused between frames. Try 720p at 60 FPS, keep Spotify visible, or choose 30 FPS. No choppy 60 FPS file saved.");
+        if(freshFrames&&!phoneFramePacing(presented,captureElapsed,maxFreshGap,fps))
+          throw Error("Window shared about "+verifiedFps+" FPS or paused between frames. Try "+(fps===60?"45":"30")+" FPS at 720p and keep Spotify visible. No "+fps+" FPS file was saved.");
         if(rec.state!=="inactive")rec.stop();
         let timeout;
         const file=await Promise.race([result,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("The encoder did not finish saving.")),6000);})]).finally(()=>clearTimeout(timeout));
         if(!file.size)throw Error(format==="mp4"?"This player did not produce MP4 data. Use Auto or WebM.":"No video data was recorded. Try 30 FPS or 1080p.");
         const deliveredFps=presented/Math.max(.001,(performance.now()-startWall)/1000);
         if(deliveredFps<12)throw Error("Capture frame rate was too low. Try a smaller size or a lower frame rate.");
-        captured=file;detail=clipSourceLabel(origin,w,h)+(freshFrames?" Capture: ~"+verifiedFps+" fresh frames/sec.":"");
+        captured=file;detail=clipSourceLabel(clean,w,h)+(freshFrames?" Capture: ~"+verifiedFps+" fresh frames/sec.":"");
       }catch(err){
         status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
       }finally{
@@ -1756,14 +1774,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
@@ -2144,10 +2162,10 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
-            <small class="clip-phone-note">Phone MP4 defaults to 1080p / 60 FPS. If capture cannot keep up, try 720p / 60 FPS or select 30 FPS in Export options.</small>
+            <small class="clip-phone-note">Phone MP4 defaults to 45 FPS. Try 720p / 45 FPS for smoother capture. Choose 30 FPS if your PC can’t keep up, or 60 FPS if it can.</small>
             <footer><button type="button" class="clip-go">Capture Clip</button> <button class="clip-save" type="button" hidden>Save clip</button><a class="clip-download" aria-hidden="true" tabindex="-1" hidden></a></footer>
             <details class="settings-sub"><summary>Export options</summary>
-              <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
+              <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="45">45 FPS (balanced)</option><option value="60">60 FPS</option><option value="30">30 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
               <footer><button type="button" class="clip-custom-folder">Change save folder</button><button type="button" class="clip-default-folder" hidden>Reset download location</button></footer>
             </details>
@@ -2170,14 +2188,14 @@ input[type=range] { cursor:pointer; min-width:0 }
         </fieldset>
           </details>
           <details class="settings-sub"><summary>Cover artwork</summary>
-            <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
+            <label>Cover artwork<select data-opt="artSource"><option value="spotify">Animated artwork (auto)</option><option value="photo">Original artwork</option></select></label>
           <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="top">Keep Top · crop bottom</option><option value="fill">Fill Screen</option><option value="full">Full Video + Colour Fill</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
           <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
             <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
             <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
-        <fieldset class="m8-settings">${check("m8Fallback","Apple Music motion artwork (auto)")}<small>Looks up the exact release in Apple’s catalog and uses M8TEC’s public lookup. Only album and artist names or the matching public album link are sent. Video plays from Apple Music, no local helper. Spotify Canvas remains available if Apple artwork cannot play.</small><small class="m8-status" role="status"></small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","Apple Music motion artwork (first)")}<small>By default, this looks up the exact release in Apple’s catalog using M8TEC. Disable this switch to stop sending artist and album names or the matching public album link to these services. Video plays from Apple Music, no local helper. Spotify Canvas remains available if Apple artwork cannot play.</small><small class="m8-status" role="status"></small></fieldset>
           <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
           <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Save a video for the current album on this PC. It plays before online artwork, with no helper.</small><small class="local-status" role="status"></small></fieldset>
           </details>
@@ -2415,7 +2433,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const quality=$(".clip-size").value;
       try{
         const [start,end]=clipBounds(clipTime($(".clip-start").value),clipTime($(".clip-end").value),total(),quality);
-        clipRecorder.save({start,end,quality,fps:Number($(".clip-fps").value)===30?30:60,format:$(".clip-format").value,title:P.data?.item?.metadata?.title});
+        clipRecorder.save({start,end,quality,fps:clipFPS(Number($(".clip-fps").value)),format:$(".clip-format").value,title:P.data?.item?.metadata?.title});
       }catch(error){clipStatus.textContent=error.message;}
     });
     let active = true, mode = "", track = "";

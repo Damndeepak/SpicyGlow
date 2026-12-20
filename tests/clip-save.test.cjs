@@ -29,7 +29,7 @@ function setup({autoBlocked=false,withPickers=true}={}){
     showSaveFilePicker:async args=>{options.file=args;return file(args.suggestedName,"picker")}
   }:{};
   vm.runInNewContext(wiring,{
-    $:selector,window,URL,setTimeout:()=>0,clearTimeout(){},clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
+    $:selector,window,URL,clipFPS:require("../spicy-glow.js").clipFPS,setTimeout:()=>0,clearTimeout(){},clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
     listen:(node,event,fn)=>{node.listeners[event]=fn;},makeClipShare:()=>({}),makeClipRecorder:args=>{rec=args;return {save(){throw Error("Test capture failed");}};},
     stage:{},host:{},P:{},msNow:()=>0,playing:()=>true,seek(){},clipBounds:()=>[0,4500],clipTime:()=>0,total:()=>5000
   });

@@ -37,3 +37,18 @@ test("requests no credentials, sends only album and artist, and stops after a fu
   assert.equal(await resolveM8tec("The Neighbourhood","Wiped Out!",false,undefined,async()=>{calls++;return {ok:true,text:async()=>JSON.stringify({album:"Wiped Out! (10th Anniversary Edition)",artist:"The Neighbourhood",url:base})}}),"");
   assert.equal(calls,1);
 });
+test("Apple motion searches storefront locale, then US if needed; public fallback still works",async()=>{
+  const {resolveAppleMotion}=require("../spicy-glow.js"),calls=[];
+  const f=async raw=>{
+    const u=new URL(raw);calls.push(u);
+    if(u.host==="itunes.apple.com"){
+      const found=u.searchParams.get("country")==="US";
+      return {ok:true,text:async()=>JSON.stringify({results:found?[{artistName:"Artist",collectionName:"Album",collectionId:123456,collectionViewUrl:"https://music.apple.com/us/album/album/123456"}]:[]})};
+    }
+    return {ok:false,status:404};
+  };
+  assert.equal(await resolveAppleMotion("Artist","Album",false,undefined,f,"en-IN"),"");
+  assert.deepEqual(calls.slice(0,2).map(u=>u.searchParams.get("country")),["IN","US"]);
+  assert.equal(calls[2].searchParams.get("url"),"https://music.apple.com/us/album/album/123456");
+  assert.equal(calls[3].searchParams.get("album"),"Album");
+});
