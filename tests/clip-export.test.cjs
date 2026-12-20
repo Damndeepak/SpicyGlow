@@ -21,3 +21,32 @@ test("Auto falls back from MP4 to WebM and never mislabels WebM as MP4",()=>{
   assert.deepEqual(clipMimeOptions("auto",recorder),["video/webm;codecs=vp8"]);
   assert.deepEqual(clipMimeOptions("mp4",recorder),[]);
 });
+const {makeClipShare}=require("../spicy-glow.js");
+class Track extends EventTarget{
+ constructor(surface="window"){super();this.surface=surface;this.readyState="live";this.stops=0;}
+ getSettings(){return {displaySurface:this.surface};}
+ stop(){this.stops++;this.readyState="ended";}
+}
+const make=(track)=>({getTracks:()=>[track],getAudioTracks:()=>[],getVideoTracks:()=>[track]});
+test("one consented capture stream is reused across clips until explicit disconnect",async()=>{
+ let prompts=0,track=new Track();const updates=[];
+ const share=makeClipShare(async options=>{prompts++;assert.equal(options.audio,false);return make(track);},x=>updates.push(x));
+ const [a,b]=await Promise.all([share.connect(),share.connect()]);
+ assert.equal(a,b);assert.equal(share.live(),a);
+ assert.equal(await share.connect(),a);assert.equal(prompts,1);
+ share.disconnect();assert.equal(track.stops,1);assert.equal(share.live(),null);
+ track=new Track();await share.connect();assert.equal(prompts,2);
+ track.dispatchEvent(new Event("ended"));assert.equal(share.live(),null);
+ assert.deepEqual(updates,["connecting","connected","off","connecting","connected","off"]);
+});
+test("an entire monitor is stopped and never used for a clip",async()=>{
+ const track=new Track("monitor"),share=makeClipShare(()=>Promise.resolve(make(track)));
+ await assert.rejects(share.connect(),/not the entire screen/);
+ assert.equal(track.stops,1);assert.equal(share.live(),null);
+});
+test("a late picker result cannot reconnect a closed player",async()=>{
+ let resolve;const track=new Track(),share=makeClipShare(()=>new Promise(r=>{resolve=r;}));
+ const pending=share.connect();share.disconnect();resolve(make(track));
+ await assert.rejects(pending,/cancelled/);
+ assert.equal(track.stops,1);assert.equal(share.live(),null);
+});
