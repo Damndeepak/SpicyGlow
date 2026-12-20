@@ -75,13 +75,8 @@ const { mkdirSync } = require("node:fs");
     assert.equal(await page.locator(".cover-video").evaluate(el=>getComputedStyle(el).filter),"none");
     await theme.selectOption("original");
     assert.equal(await page.locator(".stage").getAttribute("data-theme"),"original");
-    await page.locator("[data-opt=neonEnabled]").uncheck();
-    await page.locator("[data-opt=accent]").selectOption("mix");
-    assert.equal(await page.locator(".edge").isVisible(),false);
-    await page.locator("[data-opt=neonEnabled]").check();
-    await page.locator("[data-opt=neonMotion]").uncheck();
-    await visible(".edge");
-    assert.equal(await page.locator(".edge-wheel").evaluate(el=>el.getAnimations().length),0);
+    assert.equal(await page.locator(".edge, .edge-side, .edge-wheel").count(),0);
+    assert.equal(await page.locator("[data-opt=neonEnabled], [data-opt=neonMotion], [data-opt=glow]").count(),0);
     assert.equal(await page.locator("[data-opt=lyricAnimation]").count(),0);
     assert.equal(await page.locator("[data-opt=lyricMotion]").isChecked(),true);
     await page.locator(".file").setInputFiles({name:"sample.lrc",mimeType:"text/plain",
