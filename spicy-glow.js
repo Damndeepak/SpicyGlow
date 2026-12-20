@@ -207,13 +207,18 @@
   }
   function neonGradient(a,b=a) {
     a=colorValue(a);b=colorValue(b,a);
-    return "conic-gradient(from 0deg,transparent 0deg,"+a+"30 34deg,"+a+"8c 83deg,"+a+
-      " 113deg,#f5f3ff 127deg,"+b+" 147deg,"+b+"ba 173deg,"+b+"46 219deg,transparent 290deg)";
+    return "conic-gradient(from 0deg,transparent 0deg,"+a+"24 30deg,"+a+"70 67deg,"+a+"d8 108deg,"+a+
+      "f2 126deg,"+b+"f0 144deg,"+b+"be 171deg,"+b+"60 211deg,"+b+"22 252deg,transparent 300deg)";
   }
   function neonPeriod(speed,duration) {
     if(speed==="strong")return 1000/.52;
     if(speed==="ultra")return 1000/.92;
     return Math.max(400,duration>0?duration/12:1000/.07);
+  }
+  function neonPhaseCorrection(position,current,period) {
+    const phase=((position%period)+period)%period;
+    const diff=((phase-((current%period)+period)%period+period*1.5)%period)-period*.5;
+    return { phase, rate:1+(Math.abs(diff)<35?0:clamp(diff/(period*.28),-.035,.035)) };
   }
   const renderModes=["auto","full","light"];
   function renderSample(state,ms) {
@@ -267,20 +272,21 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
+    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "video", coverBlur:false, lyricMotion:true, neonEnabled:true, neonMotion:true };
   const opts = { ...defaults };
   
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     if(saved?.lightRender===true&&!renderModes.includes(saved.renderMode))opts.renderMode="light";
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
+    if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
   if(!boxOptions.includes(opts.boxStyle))opts.boxStyle="bubble";
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
@@ -325,7 +331,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .wall.playing-cover .art { visibility:hidden }
 .art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
 .back { object-fit:cover; filter:blur(2.6vmin) saturate(1.17); transform:scale(1.18) }
-.light-render .back { display:none }
+.stage:not(.cover-blur) .back,.light-render .back { display:none }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
 .light-render .panel { backdrop-filter:none; background:#17182aed }
 .light-render .round,.light-render .seek,.light-render .dock button,.light-render .jump,.light-render .fallback { backdrop-filter:none }
@@ -362,8 +368,8 @@ input[type=range] { cursor:pointer; min-width:0 }
   --neon-a:#805bff; --neon-b:#805bff;
 }
 .edge-side { position:absolute; top:0; bottom:0; width:min(10.7vw,122px); opacity:.84 }
-.edge-side.left { left:0; background:linear-gradient(to right,var(--neon-a),transparent); opacity:.67 }
-.edge-side.right { right:0; background:linear-gradient(to left,var(--neon-b),transparent); opacity:.67 }
+.edge-side.left { left:0; background:linear-gradient(to right,var(--neon-a),transparent 92%); opacity:.67 }
+.edge-side.right { right:0; background:linear-gradient(to left,var(--neon-b),transparent 92%); opacity:.67 }
 .edge-motion { position:absolute; inset:0; overflow:hidden;
   mask-image:linear-gradient(to right,#000,transparent min(11vw,120px)),
              linear-gradient(to left,#000,transparent min(11vw,120px)),
@@ -393,14 +399,8 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; letter-spacing:var(--lyric-letter,-.012em); word-spacing:var(--lyric-word,.028em) }
-.letter-run { display:inline; white-space:nowrap }
-.letter-run.long { white-space:normal }
-.letter { display:inline-block; transform:translateY(.31em); opacity:0; transition:transform 220ms cubic-bezier(.18,1,.27,1),opacity 140ms ease-out }
-.letter.read { transform:none; opacity:1 }
-.letter.joined { display:inline; transform:none }
-.letter.snap { transition:none }
-.kinetic .current .phrase { font-size:1.24em; font-weight:760; line-height:1.12; overflow-wrap:anywhere }
-.kinetic .current.map .phrase { font-size:1.33em }
+.current .phrase { font-size:1.24em; font-weight:760; line-height:1.12; overflow-wrap:anywhere }
+.current.map .phrase { font-size:1.33em }
 .kinetic-word { display:inline-block; max-width:100%; opacity:0; transform-origin:50% 86% }
 .kinetic-word.read { opacity:1 }
 .kinetic-word.hero { color:#e8e0ff; font-weight:880; font-size:1.14em; text-shadow:0 .05em .46em #b48bff55 }
@@ -584,8 +584,9 @@ input[type=range] { cursor:pointer; min-width:0 }
         <fieldset>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
-          <label>Lyrics animation<select data-opt="lyricAnimation"><option value="standard">Original</option><option value="kinetic">Kinetic Typography</option></select></label>
+          ${check("lyricMotion","Kinetic Typography")}
           <label>Cover artwork<select data-opt="artSource"><option value="video">Animated clip when available</option><option value="photo">Original artwork</option></select></label>
+          ${check("neonEnabled","Neon glow")}${check("neonMotion","Animate neon")}
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="accent"><option value="ice">Ice violet</option><option value="art">Album colour</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
           <label class="pair-picker" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
@@ -599,7 +600,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
           <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
           <small class="render-mode-note"></small>
-          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
+          ${check("coverBlur","Cover background blur")}${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         ${window.SpicyCoverMotionPreview ? "" : `<fieldset>
           <small class="cover-status" role="status">No clip saved for this cover</small>
@@ -798,11 +799,11 @@ input[type=range] { cursor:pointer; min-width:0 }
         S.showNotification?.("Choose a playable MP4 or WebM cover clip under 30 MB.");
       videoStep();
     }
-    let cursor = -2, seen = 0, wordNodes = [], kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
+    let cursor = -2, kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
     let lastClock = "", lastPlaying, lastMute, frame, idleFrame, playhead = 0, delay1, delay2, idle;
     let source = "", pendingFileTrack = "", dragging = false;
     let rotor=null, rotorStyle="", rotorPeriod=0, rotorRun=false, textureKey="", edgeDiameter=0;
-    let lastNeonTrack="", dirtyNeonPosition=true;
+    let lastNeonTrack="", dirtyNeonPosition=true, lastNeonWall=NaN, lastNeonPos=NaN;
     const budget={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
     let lastRefresh=NaN, activeLight=false;
     function setPerformance(light) {
@@ -855,13 +856,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       textureKey=signature;
     }
     function syncNeon(pos,run) {
-      const shown=opts.glow>0;
+      const shown=opts.neonEnabled&&opts.glow>0;
       if(edge.hidden===shown)edge.hidden=!shown;
       setNeonPalette();
-      const allow=shown&&motion()&&!document.hidden;
+      const allow=shown&&opts.neonMotion&&motion()&&!document.hidden;
       if(!allow){
-        if(rotor) { if(shown&&document.hidden&&rotorRun)rotor.pause(); else if(!shown||!motion()){rotor.cancel();rotor=null;} }
-        rotorRun=false;dirtyNeonPosition=true;return;
+        if(rotor) {
+          if(document.hidden&&shown&&opts.neonMotion&&motion()){if(rotorRun)rotor.pause();}
+          else {rotor.cancel();rotor=null;}
+        }
+        rotorRun=false;dirtyNeonPosition=true;lastNeonWall=NaN;lastNeonPos=NaN;return;
       }
       if(!wheel.animate||!CSS.supports("mask-image","linear-gradient(black,transparent)"))return;
       const speed=opts.neon, period=neonPeriod(speed,total());
@@ -871,10 +875,18 @@ input[type=range] { cursor:pointer; min-width:0 }
           {duration:period,iterations:Infinity,easing:"linear"});
         rotor.pause();rotorPeriod=period;rotorStyle=speed;rotorRun=false;dirtyNeonPosition=true;
       }
-      const phase=Math.max(0,pos)%period, dt=Math.abs((Number(rotor.currentTime)||0)%period-phase);
-      if(speed==="normal"&&(dirtyNeonPosition||track!==lastNeonTrack||Math.min(dt,period-dt)>(run?105:10)))rotor.currentTime=phase;
+      const now=performance.now();
+      const seeks=run&&rotorRun&&Number.isFinite(lastNeonWall)&&Math.abs((pos-lastNeonPos)-(now-lastNeonWall))>650;
+      if(speed==="normal") {
+        const {phase,rate}=neonPhaseCorrection(Math.max(0,pos),Number(rotor.currentTime)||0,period);
+        if(dirtyNeonPosition||track!==lastNeonTrack||seeks)rotor.currentTime=phase;
+        else if(run&&Math.abs(rotor.playbackRate-rate)>.005) {
+          if(rotor.updatePlaybackRate)rotor.updatePlaybackRate(rate);
+          else rotor.playbackRate=rate;
+        }
+      }
       if(run!==rotorRun){if(run)rotor.play();else rotor.pause();rotorRun=run;}
-      lastNeonTrack=track;dirtyNeonPosition=false;
+      lastNeonTrack=track;dirtyNeonPosition=false;lastNeonWall=now;lastNeonPos=pos;
     }
 
     function fit() {
@@ -915,34 +927,15 @@ input[type=range] { cursor:pointer; min-width:0 }
         phrase.setAttribute("aria-label", line.text);
         const group = document.createElement("span");
         group.setAttribute("aria-hidden","true");
-        wordNodes = [];
         const shown = document.createDocumentFragment();
-        const kinetic=opts.lyricAnimation==="kinetic";
-        // Joined scripts keep inline shaping; avoid forcing every character into a separate text box.
-        const joined=/[\u0590-\u08ff\u0900-\u0dff\u1780-\u17ff]/u.test(line.text);
-        const heroIndex=kinetic ? line.words.reduce((best,item,i)=>graphemes(item.word.trim()).length>graphemes(line.words[best]?.word.trim()||"").length?i:best,0) : -1;
+        const heroIndex=line.words.reduce((best,item,i)=>graphemes(item.word.trim()).length>graphemes(line.words[best]?.word.trim()||"").length?i:best,0);
         for (const [index,{word,at}] of line.words.entries()) {
-          const before = word.match(/^\s*/u)[0], after = word.match(/\s*$/u)[0];
-          shown.append(before);
-          if(kinetic) {
-            const token=document.createElement("span");
-            const hero=index===heroIndex;
-            token.className=hero?"kinetic-word hero":"kinetic-word";
-            token.textContent=word.trim();
-            kineticNodes.push({token,at,side:index%2===0?1:-1,hero,anim:null});
-            shown.append(token,after);
-            continue;
-          }
-          const chars=graphemes(word.trim()), packet=document.createElement("span");
-          packet.className=chars.length>15?"letter-run long":"letter-run";
-          for (const letter of chars) {
-            const span = document.createElement("span");
-            span.className = joined ? "letter joined" : "letter";
-            span.textContent = letter;
-            packet.append(span);
-            wordNodes.push(span);
-          }
-          shown.append(packet,after);
+          const before=word.match(/^\s*/u)[0], after=word.match(/\s*$/u)[0];
+          const token=document.createElement("span"), hero=index===heroIndex;
+          token.className=hero?"kinetic-word hero":"kinetic-word";
+          token.textContent=word.trim();
+          kineticNodes.push({token,at,side:index%2===0?1:-1,hero,anim:null});
+          shown.append(before,token,after);
         }
         group.append(shown);
         phrase.append(group);
@@ -960,8 +953,6 @@ input[type=range] { cursor:pointer; min-width:0 }
       cursor = i;
       const available=lines[i+1] && lines[i] ? lines[i+1].at-lines[i].at : Infinity;
       lyricLead=boxStyle==="bubble" ? bubbleLead(available,animateChange) : 0;
-      seen = 0;
-      wordNodes = [];
       for(const node of kineticNodes)node.anim?.cancel();
       kineticNodes = []; kineticSeen=0;
       const frag = document.createDocumentFragment();
@@ -1002,8 +993,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastMs = time;
       if (cursor !== i) changeLine(i, jump);
       if (!line || line.rest) return;
-      if (opts.lyricAnimation==="kinetic") {
-        const relative=time-(jump?0:lyricLead), moving=motion();
+      {
+        const relative=time-(jump?0:lyricLead), moving=motion()&&opts.lyricMotion;
         const count=moving?indexAt(kineticNodes,relative)+1:kineticNodes.length;
         const snap=jump||!playing();
         while(kineticSeen>count) {
@@ -1027,18 +1018,6 @@ input[type=range] { cursor:pointer; min-width:0 }
         }
         return;
       }
-      const limit = motion() ? (indexAt(line.letters,time-(jump?0:lyricLead)) + 1) : line.letters.length;
-      const snap = jump || !playing();
-      while (seen > limit) {
-        const node = wordNodes[--seen];
-        node.classList.add("snap");
-        node.classList.remove("read");
-      }
-      while (seen < limit) {
-        const node = wordNodes[seen++];
-        node.classList.toggle("snap",snap);
-        node.classList.add("read");
-      }
     }
 
 
@@ -1055,8 +1034,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".fallback").hidden = !!lines.length;
       const exact = lines.filter(l => l.timed).length;
       const count = lines.filter(l => !l.rest).length;
-      note(!count ? provider : source + " · " + (exact === count ? "Provider word sync · estimated letters" :
-        exact ? "Mixed word and line sync · estimated letters" : "Line sync · estimated words and letters"));
+      note(!count ? provider : source + " · " + (exact === count ? "Provider word sync" :
+        exact ? "Mixed word and line sync" : "Line sync · estimated words"));
       renderLyrics(msNow());
     }
     async function onlineLyrics(id, meta, token, signal) {
@@ -1258,7 +1237,6 @@ input[type=range] { cursor:pointer; min-width:0 }
       try { localStorage.setItem(KEY, JSON.stringify(opts)); } catch {}
     }
     function apply(key) {
-      if(["accent","neonA","neonB","neonPair"].includes(key)&&!opts.glow)opts.glow=76;
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
         if (el.type === "checkbox") el.checked = val;
@@ -1269,7 +1247,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".seek").hidden = !opts.timeline;
       if (!opts.timeline) dragging = false;
       stage.classList.toggle("still", !motion());
-      stage.classList.toggle("kinetic",opts.lyricAnimation==="kinetic");
+      stage.classList.toggle("cover-blur", opts.coverBlur);
       stage.style.setProperty("--shade", clamp(opts.shade,0,85) / 100);
       stage.style.setProperty("--glow", clamp(opts.glow,0,100) / 100);
       $(".sync-value").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
@@ -1281,7 +1259,8 @@ input[type=range] { cursor:pointer; min-width:0 }
         $(".width-value").textContent=w.pct+"%";
         if(key)fit();
       }
-      for (const n of ["clock","glow"]) $(".dock [data-do=" + n + "]").setAttribute("aria-pressed", String(!!opts[n]));
+      $(".dock [data-do=clock]").setAttribute("aria-pressed", String(opts.clock));
+      $(".dock [data-do=glow]").setAttribute("aria-pressed", String(opts.neonEnabled&&opts.glow>0));
       if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
       if (!key || key === "clock") resize();
       if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
@@ -1292,8 +1271,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".pair-picker").hidden=opts.accent!=="mix";
       $(".color-a").hidden=!(opts.accent==="custom"||opts.accent==="mix"&&opts.neonPair==="custom");
       $(".color-b").hidden=!(opts.accent==="mix"&&opts.neonPair==="custom");
-      if(!key||["neon","accent","glow","neonA","neonB","neonPair","reduce"].includes(key))syncNeon(msNow(),playing());
-      if (!key || ["mode","offset","reduce","lyricAnimation"].includes(key)) {
+      if(!key||["neon","accent","glow","neonA","neonB","neonPair","neonEnabled","neonMotion","reduce"].includes(key))syncNeon(msNow(),playing());
+      if (!key || ["mode","offset","reduce","lyricMotion"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
       }
@@ -1353,7 +1332,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       mini:() => view("mini"), album:() => view(mode === "wide" ? "mini" : "wide"), lyrics:() => view("live"),
       replay:() => seek(msNow() - 10000), forward:() => seek(msNow() + 10000),
       back:() => P.back(), next:() => P.next(), play:() => P.togglePlay(), mute:() => P.toggleMute(),
-      glow:() => { opts.glow = opts.glow ? 0 : 76; apply("glow"); save(); },
+      glow:() => { opts.neonEnabled=!opts.neonEnabled||!opts.glow; if(opts.neonEnabled&&!opts.glow)opts.glow=defaults.glow; apply("neonEnabled"); save(); },
       clock:() => { opts.clock = !opts.clock; apply("clock"); save(); },
       chat:() => { opts.mode = "mixed"; apply("mode"); save(); view("live"); },
       map:() => { opts.mode = "map"; apply("mode"); save(); view("live"); },
