@@ -192,15 +192,15 @@
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
   }
   function bubbleLead(available, animate=true) {
-    return animate ? Math.max(0,Math.min(92,Number.isFinite(available)?Math.floor(available*.085):92)) : 0;
+    return animate ? Math.max(0,Math.min(112,Number.isFinite(available)?Math.floor(available*.10):112)) : 0;
   }
   function entrance(type,available=Infinity,style="bubble") {
     const map=type==="map", side=type==="in"?-1:1;
     const limit=ms=>Math.max(0,Math.min(ms,available*.82));
-    if(style==="bubble")return {duration:limit(map?340:305),easing:"linear",frames:[
-      {opacity:0,transform:"translate3d("+(side*.24)+"em,"+(map?1.04:.83)+"em,0) scale(.92,.875)",easing:"cubic-bezier(.18,.74,.25,1)"},
-      {opacity:1,transform:"translate3d(0,-.065em,0) scale(1.018,1.031)",offset:.56,easing:"cubic-bezier(.25,.7,.3,1)"},
-      {opacity:1,transform:"translate3d(0,.025em,0) scale(.998,.991)",offset:.83,easing:"ease-out"},
+    if(style==="bubble")return {duration:limit(map?365:330),easing:"linear",frames:[
+      {opacity:0,transform:"translate3d("+(side*.24)+"em,"+(map?1.32:1.12)+"em,0) scale(.90,.84)",easing:"cubic-bezier(.18,.74,.25,1)"},
+      {opacity:1,transform:"translate3d(0,-.22em,0) scale(1.034,1.058)",offset:.56,easing:"cubic-bezier(.25,.7,.3,1)"},
+      {opacity:1,transform:"translate3d(0,.055em,0) scale(.997,.983)",offset:.83,easing:"ease-out"},
       {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="slide")return {duration:limit(map?550:490),easing:"cubic-bezier(.19,.77,.25,1)",frames:[
