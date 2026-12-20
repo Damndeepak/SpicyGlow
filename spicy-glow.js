@@ -199,6 +199,7 @@
   const neonPresets={aurora:["#7b5cff","#36e6cf"], candy:["#ff53bf","#52cdff"], sunset:["#ff4d73","#ffb057"]};
   function colorValue(hex,fallback="#805bff") { return /^#[0-9a-f]{6}$/i.test(hex)?hex.toLowerCase():fallback; }
   function neonColors(opts,album) {
+    if(opts.theme==="mono")return ["#c5cbd5","#eeebe3"];
     if(opts.accent==="art")return [colorValue(album)];
     if(opts.accent==="custom")return [colorValue(opts.neonA)];
     if(opts.accent==="mix")return Object.hasOwn(neonPresets,opts.neonPair)?neonPresets[opts.neonPair]:
@@ -350,7 +351,7 @@
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", coverBlur:false, lyricMotion:true, neonEnabled:true, neonMotion:true };
+    theme:"original", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", lyricMotion:true, neonEnabled:true, neonMotion:true };
   const opts = { ...defaults };
   
   try {
@@ -359,6 +360,7 @@
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
+  if(!["original","mono"].includes(opts.theme))opts.theme="original";
   if(!boxOptions.includes(opts.boxStyle))opts.boxStyle="bubble";
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
@@ -393,7 +395,7 @@ button svg { width:52%; height:52%; pointer-events:none }
 input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
 .wall { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse at 32% 16%,#6787b5,transparent 64%),linear-gradient(155deg,#092964,#945766 70%,#1c152c); }
-.art, .back, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
+.art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1.024)) }
 .stage.mini .cover-video { transform:scale(var(--art-scale,1.015)) }
 .cover-video.local { object-fit:contain; opacity:1; filter:none;
@@ -402,8 +404,6 @@ input[type=range] { cursor:pointer; min-width:0 }
 .stage.mini .cover-video.local { mask-image:none; object-fit:contain }
 .wall.playing-cover .art { visibility:hidden }
 .art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
-.back { object-fit:cover; filter:blur(2.6vmin) saturate(1.17); transform:scale(1.18) }
-.stage:not(.cover-blur) .back,.light-render .back { display:none }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
 .light-render .panel { backdrop-filter:none; background:#17182aed }
 .light-render .round,.light-render .seek,.light-render .dock button,.light-render .jump,.light-render .fallback { backdrop-filter:none }
@@ -412,7 +412,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
 .stage:not(.live) .shade { background:linear-gradient(180deg,#05071105 24%,#05071008 51%,#02030ca6 100%) }
 .stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; box-shadow:0 0 5px #ffffff66,0 0 65px #adceff4a }
-.stage.mini .shade,.stage.mini .back,.stage.mini .refraction { opacity:0 }
+.stage.mini .shade,.stage.mini .refraction { opacity:0 }
 .stage.mini .art { mask-image:none; object-fit:cover }
 .stage.wide .wall { inset:8.2% 8%; border-radius:calc(1.35 * var(--v)); box-shadow:0 12px 60px #000a }
 .traffic { position:absolute; top:1.6%; left:1.2%; display:flex; gap:.4vmin; opacity:.84 }
@@ -621,11 +621,26 @@ input[type=range] { cursor:pointer; min-width:0 }
       <text x="565" y="42" text-anchor="middle" fill="#b4c4cd" font-size="7" font-family="system-ui,sans-serif">N</text>
     </svg><div class="pin"></div><div class="mapname">${icon("map")} NYC</div></div>`;
 
-  const ui = `<style>${css}</style>
+  const monoCss = `
+.stage[data-theme=mono] {--blue:#62636a;--ice:#eeece5;color:#faf8f1;background:#0c0d10}
+.stage[data-theme=mono] .wall {background:#111216}
+.stage[data-theme=mono].live .wall::after {background:radial-gradient(ellipse at 55% 43%,transparent 14%,#0d0d0d36 68%,#0505059e 100%),radial-gradient(ellipse at 28% 21%,#e4e4e424,transparent 46%)}
+.stage[data-theme=mono].live .shade {background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(12,12,12,var(--shade,.23))}
+.stage[data-theme=mono] .bubble.in {--fill:rgba(26,27,31,.97);box-shadow:0 .5em 1.75em #0005,inset 0 0 0 1px #ffffff14}
+.stage[data-theme=mono] .bubble.out {--fill:#515259;background:linear-gradient(153deg,#666870,#474950);box-shadow:0 .5em 1.75em #0006,inset 0 0 0 1px #ffffff24}
+.stage[data-theme=mono] .out .tail {color:#4c4e55}
+.stage[data-theme=mono] .kinetic-word.hero {color:#f4efe5;text-shadow:0 .05em .46em #efebdb55}
+.stage[data-theme=mono] .tile svg {filter:grayscale(1) contrast(1.15)}
+.stage[data-theme=mono] .map {background:#212226}
+.stage[data-theme=mono] .pin {background:#d4d2c9}
+.stage[data-theme=mono] .panel {background:#222328}
+.stage[data-theme=mono] :is(button,input,select):focus-visible {outline-color:#e9e6e0}
+`;
+  const ui = `<style>${css}${monoCss}</style>
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="back" alt="" draggable="false"><img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -654,6 +669,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
         <fieldset>
+          <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
@@ -672,7 +688,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
           <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
           <small class="render-mode-note"></small>
-          ${check("coverBlur","Cover background blur")}${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
+          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
@@ -1009,7 +1025,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const image = raw.replace(/^spotify:image:([a-f\d]+)$/i, "https://i.scdn.co/image/$1");
       artUrl = /^(https:\/\/([a-z0-9-]+\.)*(scdn\.co|spotifycdn\.com|spotifycdn\.net|spotify\.com)\/|spotify:|data:image\/|blob:)/i.test(image) ? image : "";
       const version = ++artSerial;
-      const imgs = [$(".back"),$(".art")];
+      const imgs = [$(".art")];
       imgs.forEach(img => { img.hidden = true; img.removeAttribute("src"); });
       if (!artUrl) return;
       const probe = new Image();
@@ -1167,7 +1183,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".seek").hidden = !opts.timeline;
       if (!opts.timeline) dragging = false;
       stage.classList.toggle("still", !motion());
-      stage.classList.toggle("cover-blur", opts.coverBlur);
+      stage.dataset.theme=opts.theme;
       stage.style.setProperty("--shade", clamp(opts.shade,0,85) / 100);
       stage.style.setProperty("--glow", clamp(opts.glow,0,100) / 100);
       $(".sync-value").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
@@ -1191,7 +1207,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".pair-picker").hidden=opts.accent!=="mix";
       $(".color-a").hidden=!(opts.accent==="custom"||opts.accent==="mix"&&opts.neonPair==="custom");
       $(".color-b").hidden=!(opts.accent==="mix"&&opts.neonPair==="custom");
-      if(!key||["neon","accent","glow","neonA","neonB","neonPair","neonEnabled","neonMotion","reduce"].includes(key))syncNeon(msNow(),playing());
+      if(!key||["theme","neon","accent","glow","neonA","neonB","neonPair","neonEnabled","neonMotion","reduce"].includes(key))syncNeon(msNow(),playing());
       if (!key || ["mode","offset","reduce","lyricMotion"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
