@@ -50,3 +50,15 @@ test("a late picker result cannot reconnect a closed player",async()=>{
  await assert.rejects(pending,/cancelled/);
  assert.equal(track.stops,1);assert.equal(share.live(),null);
 });
+const {clipSourceLabel,chooseClipCodec}=require("../spicy-glow.js");
+test("clip quality reports upscaling instead of promising extra resolution",()=>{
+ assert.match(clipSourceLabel([0,0,540,960],1080,1920),/540 × 960.*Upscaled/);
+ assert.doesNotMatch(clipSourceLabel([0,0,1080,1920],1080,1920),/Upscaled/);
+});
+test("VP9 is preferred only when recording is reported smooth and efficient",async()=>{
+ const list=["video/webm;codecs=vp8","video/webm;codecs=vp9"];
+ const fast={encodingInfo:async()=>({supported:true,smooth:true,powerEfficient:true})};
+ const slow={encodingInfo:async()=>({supported:true,smooth:true,powerEfficient:false})};
+ assert.equal((await chooseClipCodec(list,1080,1920,30,24000000,fast))[0],list[1]);
+ assert.deepEqual(await chooseClipCodec(list,1080,1920,30,24000000,slow),list);
+});
