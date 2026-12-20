@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.8
+// VERSION: 1.5.9
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -661,6 +661,119 @@
     }};
   }
 
+  const localArtworkMax=16*1024*1024;
+  function localAlbumKey(item){
+    if(!spotifyTrackUri.test(item?.uri||""))return "";
+    const m=item.metadata||{}, id=[m.album_uri,item.album?.uri].find(x=>/^spotify:album:[A-Za-z0-9]{22}$/.test(x||""));
+    const artist=artIdentity(m.album_artist_name||m.artist_name),album=artIdentity(m.album_title);
+    return id||(artist&&album?JSON.stringify([artist,album]):"");
+  }
+  async function validLocalArtwork(file){
+    if(!file||file.size<16||file.size>localArtworkMax||!/\.mp4$/i.test(file.name||""))return false;
+    const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
+    return bytes[4]===102&&bytes[5]===116&&bytes[6]===121&&bytes[7]===112;
+  }
+  function localArtworkStore(){
+    let pending;
+    function open(){
+      if(!pending)pending=new Promise((resolve,reject)=>{
+        const req=indexedDB.open("SpicyGlow-local-art",1);
+        req.onupgradeneeded=()=>req.result.createObjectStore("albums");
+        req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+        req.onblocked=()=>reject(Error("Storage blocked"));
+      }).catch(error=>{pending=null;throw error;});
+      return pending;
+    }
+    async function transact(mode,work){
+      const db=await open();
+      return new Promise((resolve,reject)=>{
+        const tx=db.transaction("albums",mode);
+        const req=work(tx.objectStore("albums"));
+        tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error("Storage unavailable"));
+      });
+    }
+    return {
+      get:key=>transact("readonly",s=>s.get(key)),
+      remove:key=>transact("readwrite",s=>s.delete(key)),
+      set:async(key,file)=>{
+        // Keep at most eight files without silently evicting a saved cover.
+        const db=await open();
+        return new Promise((resolve,reject)=>{
+          const tx=db.transaction("albums","readwrite"), s=tx.objectStore("albums");
+          const existing=s.getKey(key);
+          existing.onsuccess=()=>{
+            if(existing.result!==undefined){s.put(file,key);return;}
+            const count=s.count();
+            count.onsuccess=()=>{if(count.result<8)s.put(file,key);else {reject(Error("Eight covers saved. Remove one first."));tx.abort();}};
+          };
+          tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error("Could not save this cover"));
+        });
+      }
+    };
+  }
+
+  function mountLocalArtwork(video,notify,wake,storage=localArtworkStore(),urls=URL){
+    let key="", blob=null, url="", ready=false, state="", closed=false, on=false, running=false, last=NaN, gen=0, playbackTimer=0;
+    function say(next){if(state!==next){state=next;notify(next,ready);}}
+    function detach(){
+      clearTimeout(playbackTimer);ready=false;video.hidden=true;last=NaN;
+      if(url){video.pause();video.removeAttribute("src");video.load();urls.revokeObjectURL(url);url="";}
+    }
+    function bad(){
+      if(!url)return;
+      detach();blob=null;say("error");wake();
+    }
+    function observe(){
+      if(!url||!on||!running||video.readyState<2||video.error||video.mediaKeys)return;
+      const t=video.currentTime;
+      if(!Number.isFinite(t))return;
+      if(!ready&&Number.isFinite(last)&&Math.abs(t-last)>.008){
+        ready=true;clearTimeout(playbackTimer);video.hidden=false;say("ready");wake();
+      }
+      last=t;
+    }
+    async function read(next){
+      detach();key=next;blob=null;
+      const version=++gen;
+      if(!key){say("off");return;}
+      say("checking");
+      try{
+        const value=await storage.get(key);
+        if(closed||gen!==version)return;
+        blob=value||null;say(blob?"saved":"none");wake();
+      }catch{if(!closed&&gen===version){say("storage");wake();}}
+    }
+    video.addEventListener("timeupdate",observe);
+    video.addEventListener("error",bad);
+    return {
+      step(next,enabled,playing){
+        if(closed)return false;
+        if(key!==next)read(next);
+        const started=!running&&playing;
+        running=playing;on=enabled;
+        if(!enabled){if(url){detach();say("saved");}return false;}
+        if(!blob)return false;
+        if(!playing){if(url)video.pause();clearTimeout(playbackTimer);return ready;}
+        if(!url||started){
+          if(!url){url=urls.createObjectURL(blob);video.muted=true;video.loop=true;video.src=url;say("loading");}
+          const source=url;
+          Promise.resolve(video.play()).catch(()=>{if(url===source&&running)bad();});
+          if(!ready){
+            clearTimeout(playbackTimer);
+            playbackTimer=setTimeout(()=>{if(url===source&&running&&!ready)bad();},5000);
+          }
+        }
+        return ready;
+      },
+      async save(target,file){
+        if(!target||!await validLocalArtwork(file))throw Error("Choose a compatible MP4 (up to 16 MB).");
+        await storage.set(target,file);if(!closed&&target===key)await read(key);
+      },
+      async remove(target){if(target){await storage.remove(target);if(!closed&&key===target)await read(key);}},
+      close(){closed=true;gen++;detach();video.removeEventListener("timeupdate",observe);video.removeEventListener("error",bad);}
+    };
+  }
+
   // Keep the compositor work to the four edge strips. The interior stays transparent;
   // phase, asymmetric bloom and angular perimeter geometry match the old conic sweep.
   function v11EdgeRails(w,h) {
@@ -1080,20 +1193,25 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, mountAlbumMotion };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"trim", canvasZoom:0, canvasX:50, canvasY:41, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"fill", canvasZoom:0, canvasX:50, canvasY:24, canvasFramingV2:true, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     if(saved?.lightRender===true&&!renderModes.includes(saved.renderMode))opts.renderMode="light";
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
+    if (!saved?.canvasFramingV2 && saved?.canvasFrame==="trim" &&
+        (saved.canvasZoom??0)===0 && (saved.canvasX??50)===50 && (saved.canvasY??41)===41) {
+      opts.canvasFrame=defaults.canvasFrame;opts.canvasY=defaults.canvasY;
+    }
+    opts.canvasFramingV2=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
   if(!["original","mono"].includes(opts.theme))opts.theme="original";
@@ -1367,7 +1485,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><video class="cover-video canvas-visual m8-art" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><video class="cover-video canvas-visual m8-art" muted playsinline loop aria-hidden="true" hidden></video><video class="cover-video canvas-visual local-art" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -1405,7 +1523,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
-          <label class="canvas-frame-detail">Vertical framing<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
+          <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
           ${check("neonEnabled","Neon glow")}
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
@@ -1422,6 +1540,8 @@ input[type=range] { cursor:pointer; min-width:0 }
         </fieldset>
         <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
         <fieldset class="m8-settings">${check("m8Fallback","M8TEC album art fallback")}<small>When Spotify has no usable Canvas, sends album and artist names to M8TEC to look for an exact animated cover.</small>${check("nopxxFallback","NopXx album art fallback")}<small>Requires the local NopXx helper. Sends only artist and album names to NopXx. When both providers are on, NopXx is tried first after Spotify Canvas.</small><small class="m8-status" role="status"></small></fieldset>
+          <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
+          <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Save a video for the current album on this PC. It plays before online artwork, with no helper.</small><small class="local-status" role="status"></small></fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
@@ -1443,12 +1563,18 @@ input[type=range] { cursor:pointer; min-width:0 }
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
     const thread=$(".conversation"), bezel=makeV11Bezel($(".v11-bezel"),S,opts);
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
-    let nativeState="off", altState="off";
-    const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready");
+    let nativeState="off", altState="off", localReady=false;
+    const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
       altState=state;showArt();
       altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${provider} for this album…`,loading:`Loading animated album cover · ${provider}`,ready:`Animated album cover · ${provider}`,none:"No exact animated cover for this album",error:"Animated artwork unavailable. If NopXx is on, check that its local helper is running."})[state]||"";
     });
+    const localModule=mountLocalArtwork($(".local-art"),(state,ready)=>{
+      localReady=ready;showArt();
+      $(".local-status").textContent=({off:"Play a Spotify track to save a cover.",checking:"Checking saved cover…",none:"No video saved for this album.",saved:"Cover saved for this album.",loading:"Starting saved cover…",ready:"Animated album cover · Saved on this PC",error:"This saved MP4 did not play. Showing other artwork.",storage:"Spotify's local storage could not be opened."})[state]||"";
+      $(".local-remove").hidden=!["saved","loading","ready","error"].includes(state);
+      $(".local-add").disabled=state==="off"||state==="storage";
+    },()=>{if(active)wakeFrame();});
     const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
     const coverModule=coverPreview || mountNativeCanvas($(".canvas-mirror"),state=>{
       nativeState=state;showArt();
@@ -1461,6 +1587,21 @@ input[type=range] { cursor:pointer; min-width:0 }
     stage.focus({ preventScroll: true });
     const life = new AbortController();
     const listen = (el, name, fn, capture = false) => el.addEventListener(name, fn, { capture, signal: life.signal });
+    let pendingLocalAlbum="";
+    listen($(".local-add"),"click",()=>{
+      pendingLocalAlbum=localAlbumKey(P.data?.item);
+      if(pendingLocalAlbum)$(".local-file").click();
+    });
+    listen($(".local-file"),"change",async event=>{
+      const input=event.target,file=input.files?.[0],album=pendingLocalAlbum;
+      input.value="";pendingLocalAlbum="";
+      if(!file||!album)return;
+      if(album!==localAlbumKey(P.data?.item)){$(".local-status").textContent="Album changed. Open the picker again.";return;}
+      try{await localModule.save(album,file);if(active){videoStep();wakeFrame();}}catch(error){$(".local-status").textContent=error.message||"Could not save this cover.";}
+    });
+    listen($(".local-remove"),"click",async()=>{
+      try{await localModule.remove(localAlbumKey(P.data?.item));if(active){videoStep();wakeFrame();}}catch{$(".local-status").textContent="Could not remove this cover.";}
+    });
     const get = (name, fallback = 0) => {
       try { return P[name]?.() ?? fallback; } catch { return fallback; }
     };
@@ -1810,8 +1951,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     function videoStep(){
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
       const item=P.data?.item, run=playing(), allow=opts.artSource==="spotify"&&motion()&&!document.hidden, now=performance.now();
-      coverModule.step(item?.uri||"",run,allow,now);
-      m8Module.step(item,run,allow&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now,opts.nopxxFallback,opts.m8Fallback);
+      const local=localModule.step(localAlbumKey(item),allow,run);
+      coverModule.step(item?.uri||"",run,allow&&!local,now);
+      m8Module.step(item,run,allow&&!local&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now,opts.nopxxFallback,opts.m8Fallback);
     }
     function scheduleFrame() {
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
@@ -2040,7 +2182,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
       P.removeEventListener?.("onplaypause",update);
-      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); bezel.close(); coverModule?.close(); m8Module.close();
+      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); bezel.close(); coverModule?.close(); m8Module.close(); localModule.close();
       for (const anim of animations) anim.cancel();
       if (document.fullscreenElement === host) document.exitFullscreen?.().catch(() => {});
       host.remove();
