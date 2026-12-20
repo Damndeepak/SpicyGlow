@@ -191,6 +191,24 @@
       -4.1*wave(30,.9),-2.55*wave(24,.8),1.23+.033*wave(26),
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
   }
+  function canvasFraming(mode,extra,x,y) {
+    if(!["fill","fit","trim"].includes(mode))mode="fill";
+    if(mode==="fit")return {mode,zoom:1,x:50,y:50,panX:0,panY:0};
+    const zoom=((mode==="trim"?128:100)+clamp(Number.isFinite(extra)?extra:0,0,100))/100;
+    x=clamp(Number.isFinite(x)?x:50,0,100);y=clamp(Number.isFinite(y)?y:50,0,100);
+    return {mode,zoom,x,y,panX:(50-x)*(zoom-1),panY:(50-y)*(zoom-1)};
+  }
+  function canvasDriftScale(w,h,x,y,tilt,scale) {
+    if(!(w>0&&h>0))return scale;
+    const angle=tilt*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    const dx=w*x/100,dy=h*y/100;
+    // Inverse the translation and rotation at the viewport corners. Keep
+    // aspect ratio intact while preventing drift from revealing the wall.
+    return Math.max(scale,
+      Math.abs(c)+Math.abs(s)*h/w+2*Math.abs(c*dx+s*dy)/w+.0005,
+      Math.abs(c)+Math.abs(s)*w/h+2*Math.abs(-s*dx+c*dy)/h+.0005);
+  }
+
   function lyricWidths(value) {
     const pct=clamp(Number.isFinite(value)?value:110,85,135), delta=(pct-100)/100;
     return {pct, letter:-.03+.18*delta, word:.28*delta, room:delta*19};
@@ -871,14 +889,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", canvasFrame:"fill", canvasZoom:0, canvasX:50, canvasY:50, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
   try {
@@ -892,6 +910,8 @@
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   if (!["spotify","photo"].includes(opts.artSource)) opts.artSource="spotify";
+  if(!["fill","fit","trim"].includes(opts.canvasFrame))opts.canvasFrame="fill";
+  for(const key of ["canvasZoom","canvasX","canvasY"])opts[key]=clamp(Number.isFinite(opts[key])?opts[key]:defaults[key],0,100);
   if(!["art","ice","custom","mix"].includes(opts.bezelAccent))opts.bezelAccent="art";
   if(!["normal","strong","ultra"].includes(opts.neon))opts.neon="normal";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -927,10 +947,12 @@ input[type=range] { cursor:pointer; min-width:0 }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1.024)) }
 .stage.mini .cover-video { transform:scale(var(--art-scale,1.015)) }
-.cover-video.local { object-fit:contain; opacity:1; filter:none;
- 
-  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--art-scale,1)) }
-.stage.mini .cover-video.local { object-fit:contain }
+.stage .cover-video.canvas-visual {
+  object-fit:cover; object-position:var(--canvas-focus-x,50%) var(--canvas-focus-y,50%); opacity:1;
+  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1))
+    translate3d(var(--canvas-pan-x,0%),var(--canvas-pan-y,0%),0) scale(var(--canvas-frame-zoom,1));
+}
+.stage[data-canvas-frame="fit"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
 .wall.playing-cover .art { visibility:hidden }
 .art { object-fit:contain; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
@@ -1151,7 +1173,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video local canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -1186,6 +1208,10 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
           <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
+          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
+          <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
+          <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
+          <label class="canvas-frame-detail">Vertical framing<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
           ${check("neonEnabled","Neon glow")}
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
@@ -1228,7 +1254,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       coverStatus.textContent=({unavailable:"Open Spotify’s Now Playing panel · showing artwork",panel:"Now Playing panel found, but no compatible Canvas video is exposed · showing artwork",loading:"Waiting for Canvas motion…",recovering:"Restarting the public Spotify Canvas video…",stalled:"Canvas stopped moving in Spotify · showing artwork",
         ready:"Spotify Canvas playing",off:"Showing original artwork"})[state];
     },document,()=>P.data?.item?.uri||"",coverVideo);
-    coverVideo.classList.toggle("local",!coverPreview);
+    coverVideo.classList.add("canvas-visual");
     const previouslyFocused = document.activeElement;
     document.body.appendChild(host);
     stage.focus({ preventScroll: true });
@@ -1260,6 +1286,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastRefresh=NaN;budget.elapsed=0;budget.frames=0;budget.misses=0;budget.bad=0;budget.good=0;
     }
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
+    let canvasWidth=0,canvasHeight=0;
     const animations = new Set();
 
     function animate(node, frames, duration, easing = "cubic-bezier(.2,.8,.21,1)", delay = 0) {
@@ -1278,6 +1305,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       const w = stage.clientWidth, h = stage.clientHeight;
       if (!w || !h) return;
       bezel.resize(w,h);
+      const cw=wall.clientWidth||w,ch=wall.clientHeight||h;
+      if(cw!==canvasWidth||ch!==canvasHeight){canvasWidth=cw;canvasHeight=ch;updateCover(msNow(),true);}
       fit();
     }
 
@@ -1574,6 +1603,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       wall.style.setProperty("--art-y",y.toFixed(3)+"%");
       wall.style.setProperty("--art-scale",scale.toFixed(5));
       wall.style.setProperty("--art-rot",tilt.toFixed(3)+"deg");
+      const canvasScale=enabled?canvasDriftScale(canvasWidth,canvasHeight,x,y,tilt,scale):1;
+      wall.style.setProperty("--canvas-drift-scale",canvasScale.toFixed(5));
     }
     function videoStep(){
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
@@ -1626,6 +1657,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       try { localStorage.setItem(KEY, JSON.stringify(opts)); } catch {}
     }
     function apply(key) {
+      if(!key||["artSource","canvasFrame","canvasZoom","canvasX","canvasY"].includes(key)){
+        const frame=canvasFraming(opts.canvasFrame,opts.canvasZoom,opts.canvasX,opts.canvasY);
+        stage.dataset.canvasFrame=frame.mode;
+        wall.style.setProperty("--canvas-frame-zoom",String(frame.zoom));
+        wall.style.setProperty("--canvas-focus-x",frame.x+"%");wall.style.setProperty("--canvas-focus-y",frame.y+"%");
+        wall.style.setProperty("--canvas-pan-x",frame.panX.toFixed(3)+"%");wall.style.setProperty("--canvas-pan-y",frame.panY.toFixed(3)+"%");
+        $(".canvas-zoom-value").textContent=Math.round(frame.zoom*100)+"%";
+        $(".canvas-frame-control").hidden=opts.artSource==="photo";
+        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit";
+      }
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
         if (el.type === "checkbox") el.checked = val;
