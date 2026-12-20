@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.15
+// VERSION: 1.5.16
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -1861,6 +1861,18 @@ input[type=range] { cursor:pointer; min-width:0 }
 .panel header,.panel label,.panel footer { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:34px }
 .panel header { font-size:19px; font-weight:650; letter-spacing:-.03em; margin-bottom:6px }
 .panel fieldset { border:0; padding:8px 0; margin:0; border-top:1px solid #fff2 }
+.settings-quick {display:grid;gap:2px;margin:0 0 8px}
+.panel .settings-quick label {min-height:38px}
+.panel label>select {max-width:62%;min-width:0}
+.panel label>input[type=checkbox] {flex:none}
+.settings-group {border:1px solid #fff2;border-radius:11px;margin:7px 0;padding:0 9px}
+.settings-group[open] {padding-bottom:8px}
+.settings-sub {border-top:1px solid #fff2;margin-top:5px;padding:0 2px}
+.panel summary {cursor:pointer;padding:9px 0;font-weight:650}
+.settings-group>summary {min-height:40px}
+.panel :is(summary,button,input,select,a):focus-visible {outline:2px solid #92cfff;outline-offset:2px}
+.panel .panel-sr {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.settings-reset {margin-top:7px}
 .panel select,.panel button { background:#ffffff19; border-radius:10px; padding:7px 10px; font-size:13px }
 .panel select option { color:white; background:#1c2032 }
 .panel button:hover { background:#ffffff2b }
@@ -1998,56 +2010,75 @@ input[type=range] { cursor:pointer; min-width:0 }
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
-        <fieldset>
-          <fieldset class="clip-range"><legend>Clip Export</legend>
+        <section class="settings-quick" aria-label="Quick settings">
+          <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
+          <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
+          ${check("neonEnabled","Neon glow")}
+          ${check("timeline","Show timeline")}
+        </section>
+        <details class="settings-group"><summary>Export a clip</summary>
+          <fieldset class="clip-range"><legend class="panel-sr">Clip export</legend>
             <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
-            <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">Up to 60 FPS</option><option value="30">Up to 30 FPS</option></select></label>
-            <label>Format <select class="clip-format" aria-label="Clip format"><option value="auto">Auto (recommended)</option><option value="mp4">MP4 (if supported)</option><option value="webm">WebM</option></select></label>
             <small>Connect the Spotify window or your own tab once. Then press F for fullscreen and capture as many ranges as needed. Visual-only; no Spotify audio.</small>
             <footer><button type="button" class="clip-connect">Connect Spotify window</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
             <small class="clip-sharing" role="status">Window not connected.</small>
-            <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
-            <small class="clip-folder-name">Save to: default Downloads</small>
             <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download again</a></footer>
+            <details class="settings-sub"><summary>Export options</summary>
+              <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">Up to 60 FPS</option><option value="30">Up to 30 FPS</option></select></label>
+            <label>Format <select class="clip-format" aria-label="Clip format"><option value="auto">Auto (recommended)</option><option value="mp4">MP4 (if supported)</option><option value="webm">WebM</option></select></label>
+              <footer><button type="button" class="clip-folder">Choose save folder</button><button type="button" class="clip-default-folder" hidden>Use default Downloads</button></footer>
+            <small class="clip-folder-name">Save to: default Downloads</small>
+            </details>
             <small class="clip-status" role="status"></small>
             <small class="clip-quality-note" hidden></small>
             <video class="clip-encoded-preview" aria-label="Encoded clip preview" controls playsinline preload="metadata" hidden></video>
           </fieldset>
-          <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
-          <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
-          <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
+        </details>
+        <details class="settings-group"><summary>Advanced settings</summary>
+          <details class="settings-sub"><summary>Lyrics and motion</summary>
+            <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
-          <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
+            <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
+          <label>Lyric timing <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
+            <fieldset>${check("lrclib","Try LRCLIB if missing")}
+          <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
+          <small class="source" role="status"></small>
+          <footer><button data-do="import">Open LRC</button><button data-do="reload">Reload lyrics</button></footer>
+          <input class="file" type="file" accept=".lrc,.elrc,.txt" hidden>
+        </fieldset>
+          </details>
+          <details class="settings-sub"><summary>Cover artwork</summary>
+            <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
           <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="top">Keep Top · crop bottom</option><option value="fill">Fill Screen</option><option value="full">Full Video + Colour Fill</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
           <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
-          ${check("neonEnabled","Neon glow")}
-          <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
+            <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
+            <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","Apple Music motion artwork (auto)")}<small>Looks up the exact release in Apple’s catalog and uses M8TEC’s public lookup. Only album and artist names or the matching public album link are sent. Video plays from Apple Music, no local helper. Spotify Canvas remains available if Apple artwork cannot play.</small><small class="m8-status" role="status"></small></fieldset>
+          <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
+          <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Save a video for the current album on this PC. It plays before online artwork, with no helper.</small><small class="local-status" role="status"></small></fieldset>
+          </details>
+          <details class="settings-sub"><summary>Neon colours and speed</summary>
+            <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
           <label class="v11-pair" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
           <label class="v11-a" hidden>Colour A<input type="color" data-opt="neonA"></label><label class="v11-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
           <label>Neon intensity<input type="range" min="0" max="100" data-opt="glow"></label>
-          <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
-          <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
-          <label>Sync <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
-          ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
-          <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
+          </details>
+          <details class="settings-sub"><summary>Performance and display</summary>
+            <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
           <small class="render-mode-note"></small>
           ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
-        </fieldset>
-        <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
-        <fieldset class="m8-settings">${check("m8Fallback","Apple Music motion artwork (auto)")}<small>Looks up the exact release in Apple’s catalog and uses M8TEC’s public lookup. Only album and artist names or the matching public album link are sent. Video plays from Apple Music, no local helper. Spotify Canvas remains available if Apple artwork cannot play.</small><small class="m8-status" role="status"></small></fieldset>
-          <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
-          <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Save a video for the current album on this PC. It plays before online artwork, with no helper.</small><small class="local-status" role="status"></small></fieldset>
-        <fieldset>${check("lrclib","Try LRCLIB if missing")}
-          <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
-          <small class="source" role="status"></small>
-          <footer><button data-do="import">Open LRC</button><button data-do="reload">Reload lyrics</button><button data-do="reset">Reset</button></footer>
-          <input class="file" type="file" accept=".lrc,.elrc,.txt" hidden>
-        </fieldset>
+            ${check("clock","Time and date")}${check("rail","Side controls")}
+          </details>
+          <footer class="settings-reset"><button type="button" data-do="reset-prompt">Reset settings…</button></footer>
+          <div class="settings-reset-confirm" hidden><small>Restore settings to their defaults?</small>
+            <footer><button type="button" data-do="reset">Restore defaults</button><button type="button" data-do="reset-cancel">Cancel</button></footer>
+          </div>
+        </details>
         <footer><button data-do="album">Album</button><button data-do="lyrics">Lyrics</button><button data-do="close">Exit</button></footer>
       </aside>
       <div class="clip-marker" hidden aria-hidden="true"></div>
@@ -2670,6 +2701,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
     function settings(open) {
       panel.hidden = !open;
+      $(".settings-reset-confirm").hidden = true;
       if (open) {
         stopIntro();
         animate(panel,[{opacity:0,transform:"translateY(-9px) scale(.98)"},{opacity:1,transform:"none"}],170);
@@ -2698,7 +2730,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       map:() => { opts.mode = "map"; apply("mode"); save(); view("live"); },
       import:() => { pendingFileTrack = track; $(".file").click(); },
       reload:() => syncTrack(true),
+      "reset-prompt":() => { $(".settings-reset-confirm").hidden = false; },
+      "reset-cancel":() => { $(".settings-reset-confirm").hidden = true; },
       reset:() => {
+        $(".settings-reset-confirm").hidden = true;
         const retry = opts.lrclib && source !== "Local LRC";
         Object.assign(opts,defaults); apply(); save(); if (retry) syncTrack(true);
       }
@@ -2712,6 +2747,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         settings(false); if (!button) return;
       }
       if (!button) {
+        if (e.target.closest("summary")) return;
         if (e.target.closest(".wall")) { stopIntro(); view(mode === "mini" ? "wide" : mode === "wide" ? "live" : mode); }
         return;
       }
@@ -2754,13 +2790,13 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       wake();
       if (e.key === "Tab") {
-        const available = all("button,input,select").filter(el => el.getClientRects().length && (panel.hidden || panel.contains(el)));
+        const available = all("button,input,select,summary,a[href]").filter(el => el.getClientRects().length && !el.disabled && !el.matches('[aria-disabled="true"]') && (panel.hidden || panel.contains(el)));
         const index = available.indexOf(root.activeElement), count = available.length;
         e.preventDefault(); e.stopImmediatePropagation();
         if (count) available[index < 0 ? (e.shiftKey ? count - 1 : 0) : (index + (e.shiftKey ? -1 : 1) + count) % count].focus();
         return;
       }
-      if (root.activeElement?.matches("button,input,select")) return;
+      if (root.activeElement?.matches("button,input,select,summary,a[href]")) return;
       const fn = ({ " ":actions.play, arrowleft:() => seek(msNow()-5000), arrowright:() => seek(msNow()+5000),
         f:fullscreen, s:actions.settings, l:() => { stopIntro(); view(mode === "live" ? "wide" : "live"); } })[e.key.toLowerCase()];
       if (fn) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat || e.key.startsWith("Arrow")) fn(); }
