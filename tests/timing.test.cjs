@@ -204,3 +204,11 @@ test("normal neon corrects signed phase drift gently even across a lap boundary"
   assert.equal(correction(55,4950,5000).rate,1.035);
   assert.equal(correction(4950,55,5000).rate,.965);
 });
+
+
+test("Silver Mono uses a silver edge palette without changing original custom colours", () => {
+  const {neonColors}=require("../spicy-glow.js");
+  const opts={theme:"mono",accent:"mix",neonPair:"custom",neonA:"#123456",neonB:"#654321"};
+  assert.deepEqual(neonColors(opts),["#c5cbd5","#eeebe3"]);
+  assert.deepEqual(neonColors({...opts,theme:"original"}),["#123456","#654321"]);
+});

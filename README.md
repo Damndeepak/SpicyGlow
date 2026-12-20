@@ -1,16 +1,18 @@
 # SpicyGlow
 
-A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback. The soft neon edge has Normal, Strong and Ultra Strong speeds.
+A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/973f434285d49bfbb54a9958efc8f7e98ef4e174/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/66f7fae7dc2e6f8b84547e06c38735341c7ff72f/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
-## v1.5.0 motion settings
+## v1.5.1 theme and clean edges
 
-**Box motion** offers Quick Bubble, Message Slide, Glass Unfold and Soft Pop. **Kinetic Typography** is the only lyric animation. Turn off **Animate lyrics** to show the full active line immediately. **Lyric width** adjusts letter and word spacing from 85–135% (default 110%).
+In **Settings → Theme**, choose **Silver Mono** for charcoal bubbles, warm-white text and a muted map. **Original** stays the default. Neither theme changes artwork or Canvas colours.
 
-**Neon glow** and **Animate neon** are separate controls. Set the intensity, sweep speed, and one or two colours independently. The Normal sweep uses gradual phase correction rather than periodic jumps. **Cover background blur** is optional and off by default. **Cover depth motion**, **Dim cover**, **Show timeline**, and **Time and date** are independent. Performance **Auto** uses local frame measurements while playing to switch between Full and Light. Light suppresses background blur and decorative map pulses without disabling lyrics.
+The blurred cover backdrop and its switch are removed. The previous edge-light renderer is no longer shown; this release does not contain an unverified V13 replacement. **Cover depth motion**, **Dim cover**, **Show timeline**, and **Time and date** are independent.
+
+**Box motion** still offers Quick Bubble, Message Slide, Glass Unfold and Soft Pop. **Kinetic Typography**, **Lyric width**, and Spotify Canvas are unchanged. Performance **Auto** still switches between Full and Light based on local frame pacing. Light reduces decorative map pulses.
 
 ### Spotify Canvas (experimental, Spotify Desktop)
 
@@ -24,7 +26,7 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.0 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.1 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
 
 ```powershell
 & {
@@ -39,11 +41,11 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/973f434285d49bfbb54a9958efc8f7e98ef4e174/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/66f7fae7dc2e6f8b84547e06c38735341c7ff72f/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '4eaf86e92f5cd960176f250d2c9015bf29781746df3f82242822c08d96243553') {
-            throw 'The download did not match v1.5.0. Nothing installed.'
+        if ($hash -ne '57ba6c6790ca5cf286a4b93b6e3616f12904f266b40b1d2f48a4e5e96f59ed91') {
+            throw 'The download did not match v1.5.1. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
             Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
@@ -61,7 +63,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/973f434285d49bfbb54a9958efc8f7e98ef4e174/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/66f7fae7dc2e6f8b84547e06c38735341c7ff72f/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
@@ -91,14 +93,14 @@ The local file stays in your Extensions folder. See the [Spicetify configuration
 | Seek five seconds | Left / Right |
 | Dismiss settings or close the player | Esc |
 
-Move the pointer to reveal the seek bar and top-right controls. Use the side controls to change tracks or volume. Pick **Conversation + Maps** for the mixed thread, **Messages** for bubbles only or **Maps** for a continuous map view. Settings also control the cover intro, dimming, glow, colour, side controls and motion. **Show timeline** toggles song progress and elapsed/total time; **Time and date** toggles the wall clock separately. Playback and keyboard seeking still work with the timeline off. There is no display notch. A positive sync adjustment displays words earlier.
+Move the pointer to reveal the seek bar and top-right controls. Use the side controls to change tracks or volume. Pick **Conversation + Maps** for the mixed thread, **Messages** for bubbles only or **Maps** for a continuous map view. Settings also control the theme, cover intro, dimming, side controls and motion. **Show timeline** toggles song progress and elapsed/total time; **Time and date** toggles the wall clock separately. Playback and keyboard seeking still work with the timeline off. There is no display notch. A positive sync adjustment displays words earlier.
 
 ## Lyrics and privacy
 
 - SpicyGlow asks the Spotify client for synced lyrics while the view is open. Availability depends on the track, account and client version. The settings panel reports the timing source. Valid word or syllable timings are used when available. Kinetic Typography animates words between those timings; with line-only timing, word positions are estimated.
 - **Open LRC** loads a local timed file for the current track. Enhanced LRC can supply individual word times. The file stays in memory until a track change, reload or exit. Use **Reload lyrics** to return to the online provider.
 - **Try LRCLIB if missing** is off by default. Enabling it allows a lookup at [LRCLIB](https://lrclib.net/docs) using title, artist, album and duration when Spotify has no usable synced lyrics or supplies line timing only. It rejects mismatched recording metadata or durations. Native line timing stays unless the matching LRC has better word-level cues. LRCLIB Lyricsfile YAML isn’t parsed in this version. Local tracks skip this lookup.
-- The edge light sweeps while Spotify plays; Normal scales to song duration and the stronger speeds run independently. Reduced motion disables the sweep and animated lyric reveal.
+- Reduced motion disables animated lyric reveal, cover motion, and Canvas playback within SpicyGlow.
 - The map is an original illustration with a fixed Central Park label. The extension does not request location, microphone access or credentials. It stores display preferences locally.
 
 An example of word timing in a local file follows.
