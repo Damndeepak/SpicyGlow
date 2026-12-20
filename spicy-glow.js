@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.3.1
+// VERSION: 1.4.0
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -195,9 +195,20 @@
     const pct=clamp(Number.isFinite(value)?value:110,85,135), delta=(pct-100)/100;
     return {pct, letter:-.03+.18*delta, word:.28*delta, room:delta*19};
   }
-  function glowSize(width,height,dpr=1) {
-    const scale=Math.min(dpr,720/width,430/height);
-    return [Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale))];
+  const boxOptions=["bubble","slide","glass","pop"];
+  const neonPresets={aurora:["#7b5cff","#36e6cf"], candy:["#ff53bf","#52cdff"], sunset:["#ff4d73","#ffb057"]};
+  function colorValue(hex,fallback="#805bff") { return /^#[0-9a-f]{6}$/i.test(hex)?hex.toLowerCase():fallback; }
+  function neonColors(opts,album) {
+    if(opts.accent==="art")return [colorValue(album)];
+    if(opts.accent==="custom")return [colorValue(opts.neonA)];
+    if(opts.accent==="mix")return Object.hasOwn(neonPresets,opts.neonPair)?neonPresets[opts.neonPair]:
+      [colorValue(opts.neonA),colorValue(opts.neonB,"#31d8ed")];
+    return ["#805bff"];
+  }
+  function neonPeriod(speed,duration) {
+    if(speed==="strong")return 1000/.52;
+    if(speed==="ultra")return 1000/.92;
+    return Math.max(400,duration>0?duration/12:1000/.07);
   }
   function bubbleLead(available, animate=true) {
     return animate ? Math.max(0,Math.min(112,Number.isFinite(available)?Math.floor(available*.10):112)) : 0;
@@ -212,45 +223,44 @@
       {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="slide")return {duration:limit(map?550:490),easing:"cubic-bezier(.19,.77,.25,1)",frames:[
-      {opacity:0,transform:"translate3d("+(side*(map?1.1:3.25))+"em,.47em,0) scale(.977)",filter:"blur(.12em)"},
-      {opacity:.94,transform:"translate3d("+(side*.1)+"em,.045em,0) scale(.998)",filter:"blur(.015em)",offset:.64},
-      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+      {opacity:0,transform:"translate3d("+(side*(map?1.1:3.25))+"em,.47em,0) scale(.977)"},
+      {opacity:.94,transform:"translate3d("+(side*.1)+"em,.045em,0) scale(.998)",offset:.64},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="glass")return {duration:limit(map?665:565),easing:"cubic-bezier(.21,.67,.24,1)",frames:[
-      {opacity:.25,clipPath:"inset(46% 5% 44% 5% round .8em)",transform:"translate3d(0,1.14em,0) scale(.974,.94)",filter:"blur(.13em)"},
-      {opacity:.78,clipPath:"inset(22% 1.5% 17% 1.5% round .62em)",transform:"translate3d(0,.27em,0) scale(.995,.98)",filter:"blur(.04em)",offset:.37},
-      {opacity:1,clipPath:"inset(0% 0% 0% 0% round .4em)",transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+      {opacity:.25,clipPath:"inset(46% 5% 44% 5% round .8em)",transform:"translate3d(0,1.14em,0) scale(.974,.94)"},
+      {opacity:.78,clipPath:"inset(22% 1.5% 17% 1.5% round .62em)",transform:"translate3d(0,.27em,0) scale(.995,.98)",offset:.37},
+      {opacity:1,clipPath:"inset(0% 0% 0% 0% round .4em)",transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="pop")return {duration:limit(map?515:440),easing:"cubic-bezier(.23,.74,.32,1)",frames:[
-      {opacity:0,transform:"translate3d(0,.73em,0) scale(.885)",filter:"blur(.1em)"},
-      {opacity:.99,transform:"translate3d(0,-.075em,0) scale(1.033)",filter:"blur(0px)",offset:.57},
-      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+      {opacity:0,transform:"translate3d(0,.73em,0) scale(.885)"},
+      {opacity:.99,transform:"translate3d(0,-.075em,0) scale(1.033)",offset:.57},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     return { duration:Math.max(110,Math.min(map?620:535,available*.82)), frames:[
-      {opacity:0,transform:"translate3d("+side*.32+"em,"+(map?2.4:1.85)+"em,0) scale(.965,.935)",filter:"blur(.21em)"},
-      {opacity:.9,transform:"translate3d(0,.12em,0) scale(.995,.99)",filter:"blur(.025em)",offset:.59},
-      {opacity:1,transform:"translate3d(0,0,0) scale(1)",filter:"blur(0px)"}
+      {opacity:0,transform:"translate3d("+side*.32+"em,"+(map?2.4:1.85)+"em,0) scale(.965,.935)"},
+      {opacity:.9,transform:"translate3d(0,.12em,0) scale(.995,.99)",offset:.59},
+      {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ] };
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, glowSize };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
+    clock: true, intro: true, coverMotion: true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", lightRender:false, artSource: "video", lyricAnimation: window.__spicyglow_fixture ? "kinetic" : "standard" };
   const opts = { ...defaults };
-  let boxStyle="bubble";
-  if(window.__spicyglow_fixture)window.addEventListener("spicy-box-style",event=>{
-    if(["bubble","rise","slide","glass","pop"].includes(event.detail))boxStyle=event.detail;
-  });
+  
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
   } catch {}
+  if(!boxOptions.includes(opts.boxStyle))opts.boxStyle="bubble";
+  opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const motion = () => !(reduced.matches || opts.reduce);
   const heatStops=Array.from({length:25},(_,i)=>{
@@ -295,7 +305,10 @@ input[type=range] { cursor:pointer; min-width:0 }
 .stage.mini .cover-video.local { mask-image:none; object-fit:contain }
 .wall.playing-cover .art { visibility:hidden }
 .art { object-fit:contain; mask-image:linear-gradient(to right,transparent var(--l),#000 var(--l2),#000 var(--r2),transparent var(--r)); transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1)) rotate(var(--art-rot,0deg)) }
-.back { object-fit:cover; filter:blur(3vmin) saturate(1.17); transform:scale(1.18) }
+.back { object-fit:cover; filter:blur(2.6vmin) saturate(1.17); transform:scale(1.18) }
+.light-render .back { display:none }
+.light-render .panel { backdrop-filter:none; background:#17182aed }
+.light-render .round,.light-render .seek,.light-render .dock button,.light-render .jump,.light-render .fallback { backdrop-filter:none }
 .stage.mini .art { transform:scale(var(--art-scale,1)) }
 .live .wall::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 55% 43%,transparent 14%,#080d1f36 68%,#0505129e 100%),radial-gradient(ellipse at 28% 21%,#d7e4ff24,transparent 46%); }
 .shade { position:absolute; inset:0; background:linear-gradient(#0004,transparent 31%,transparent 64%,#0002),rgba(5,8,19,var(--shade,.23)) }
@@ -324,8 +337,17 @@ input[type=range] { cursor:pointer; min-width:0 }
 .dock { position:absolute; bottom:13% }
 .wide .dock { bottom:9.2% }
 .dock button { width:clamp(26px,4.1vmin,60px) }
-.edge { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; opacity:var(--glow,.8); transition:opacity .5s }
-.live .edge { opacity:var(--glow,.8) }
+.edge {
+  position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:3;
+  opacity:var(--glow,.8); transition:opacity .2s; isolation:isolate;
+  mask-image:linear-gradient(to right,#000,transparent min(12vw,125px)),
+             linear-gradient(to left,#000,transparent min(12vw,125px)),
+             linear-gradient(to bottom,#0009,transparent min(5vh,55px)),
+             linear-gradient(to top,#0009,transparent min(5vh,55px));
+}
+.edge-square { position:absolute; left:50%; top:50%; width:var(--edge-diameter,145vmax); aspect-ratio:1;
+  transform:translate(-50%,-50%); pointer-events:none }
+.edge-wheel { display:block; width:100%; height:100%; transform:rotate(.21turn); object-fit:fill }
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
@@ -527,22 +549,26 @@ input[type=range] { cursor:pointer; min-width:0 }
         </div>
         <div class="seek"><span class="elapsed"></span><input type="range" min="0" max="1000" aria-label="Position"><span class="duration"></span></div>
       </div>
-      <canvas class="edge" aria-hidden="true"></canvas>
+      <div class="edge" aria-hidden="true" hidden><div class="edge-square"><img class="edge-wheel" alt="" draggable="false"></div></div>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
         <fieldset>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
+          <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           <label>Lyrics animation<select data-opt="lyricAnimation"><option value="standard">Original</option><option value="kinetic">Kinetic Typography</option></select></label>
           <label>Cover artwork<select data-opt="artSource"><option value="video">Animated clip when available</option><option value="photo">Original artwork</option></select></label>
           <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
-          <label>Edge colour<select data-opt="accent"><option value="ice">Ice violet</option><option value="art">Album colour</option></select></label>
+          <label>Neon colour<select data-opt="accent"><option value="ice">Ice violet</option><option value="art">Album colour</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
+          <label class="pair-picker" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
+          <label class="color-a" hidden>Colour A<input type="color" data-opt="neonA"></label>
+          <label class="color-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
           <label>Glow<input type="range" min="0" max="100" data-opt="glow"></label>
           <label>Dim cover<input type="range" min="0" max="85" data-opt="shade"></label>
           <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
           <label>Sync <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
           ${check("clock","Time and date")}${check("rail","Side controls")}${check("timeline","Show timeline")}
-          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
+          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("lightRender","Light rendering")}${check("reduce","Reduce motion")}
         </fieldset>
         ${window.SpicyCoverMotionPreview ? "" : `<fieldset>
           <small class="cover-status" role="status">No clip saved for this cover</small>
@@ -699,7 +725,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     root.innerHTML = ui; // Only static extension markup. All track data uses textContent.
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
-    const thread = $(".conversation"), edge = $(".edge"), ctx = edge.getContext("2d");
+    const thread=$(".conversation"), edge=$(".edge"), wheel=$(".edge-wheel");
     const coverVideo=$(".cover-video"), coverStatus=$(".cover-status");
     const coverPreview=window.SpicyCoverMotionPreview?.mount(coverVideo);
     const coverModule=coverPreview || mountLocalCover(coverVideo,state=>{
@@ -742,12 +768,13 @@ input[type=range] { cursor:pointer; min-width:0 }
       videoStep();
     }
     let cursor = -2, seen = 0, wordNodes = [], kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = 0, lastPoll = -Infinity;
-    let lastClock = "", lastPlaying, lastMute, fringe, edgeShape="", frame, idleFrame, playhead = 0, delay1, delay2, idle;
-    let source = "", pendingFileTrack = "", dragging = false, lastPaint = -Infinity, lastPaintPos = NaN, neonClock = 0, neonLast = NaN;
-    let tintRGB = [128,91,255];
+    let lastClock = "", lastPlaying, lastMute, frame, idleFrame, playhead = 0, delay1, delay2, idle;
+    let source = "", pendingFileTrack = "", dragging = false;
+    let rotor=null, rotorStyle="", rotorPeriod=0, rotorRun=false, textureKey="", edgeDiameter=0;
+    let lastNeonTrack="", dirtyNeonPosition=true;
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
     const animations = new Set();
-    let paintColors=[], tintKey="";
+
     function animate(node, frames, duration, easing = "cubic-bezier(.2,.8,.21,1)", delay = 0) {
       if (!motion() || !node?.animate) return;
       const anim = node.animate(frames, { duration, easing, delay, fill: "backwards" });
@@ -767,61 +794,54 @@ input[type=range] { cursor:pointer; min-width:0 }
       const left = Math.max(0, (width - height) * 50 / width), fade = Math.min(left, 7);
       for (const [k, v] of Object.entries({ l: left, l2: left + fade, r2: 100 - left - fade, r: 100 - left }))
         wall.style.setProperty("--" + k, v + "%");
-      const [px,py]=glowSize(w,h,devicePixelRatio||1), shape=px+"x"+py;
-      if(shape===edgeShape){fit();return;}
-      edgeShape=shape; edge.width=px; edge.height=py;
-      const W = edge.width, H = edge.height;
-      const depth = Math.max(3, Math.round(Math.min(W, H) * .116));
-      const mask=document.createElement("canvas");
-      mask.width=W; mask.height=H;
-      const brush=mask.getContext("2d");
-      fringe=brush ? mask : null;
-      if(brush) for(const [x,y,w,h,vertical,reverse,strength] of [
-        [0,0,W,depth,true,false,.58],
-        [0,H-depth,W,depth,true,true,.58],
-        [0,0,depth,H,false,false,1],
-        [W-depth,0,depth,H,false,true,1]
-      ]){
-        const origin=vertical ? y : x;
-        const end=origin+(vertical ? h : w);
-        const a=reverse?end:origin,b=reverse?origin:end;
-        const gradient=vertical?brush.createLinearGradient(0,a,0,b):brush.createLinearGradient(a,0,b,0);
-        for(const [stop,alpha] of [[0,.94],[.07,.76],[.17,.54],[.31,.29],[.49,.12],[.68,.035],[.86,.006],[1,0]])
-          gradient.addColorStop(stop,"rgba(255,255,255,"+alpha*strength+")");
-        brush.fillStyle=gradient; brush.fillRect(x,y,w,h);
-      }
-      neonLast=NaN;
-      lastPaint = -Infinity;
+      const diameter=Math.ceil(Math.hypot(w,h))+4;
+      if(diameter!==edgeDiameter){edgeDiameter=diameter;edge.style.setProperty("--edge-diameter",diameter+"px");}
       fit();
     }
 
-    // The three classic speeds use a continuous glow, never the recoil/hold travel curve.
-    function paint(pos,now,running) {
-      if (!fringe || !ctx || !opts.glow) return;
-      if (lastPaint > -Infinity && (now-lastPaint < 33 || !motion() || (!running && pos === lastPaintPos))) return;
-      const dt = Number.isFinite(neonLast) ? clamp(now-neonLast,0,120) : 0;
-      if (running) neonClock += dt;
-      neonLast=now; lastPaint=now; lastPaintPos=pos;
-      const W=edge.width,H=edge.height;
-      const laps = motion() ? legacyNeonLaps(opts.neon,pos,total(),neonClock) : .21;
-      const angle = (laps % 1) * Math.PI*2;
-      const target=opts.accent==="art"?albumHue:"#805bff";
-      if(target!==tintKey) {
-        tintKey=target;
-        tintRGB=target.slice(1).match(/../g).map(x=>parseInt(x,16));
-        paintColors=heatStops.map(([t,mix,alpha])=>{
-          const rgb=tintRGB.map((n,i)=>Math.round(n+([248,250,255][i]-n)*mix));
-          return [t,"rgba("+rgb.join(",")+","+alpha+")"];
+    // Paint a tiny source *only* when colours change. The compositor rotates it; no canvas redraw per frame.
+    function setNeonTexture() {
+      const palette=neonColors(opts,albumHue), signature=palette.join("/");
+      if(signature===textureKey)return;
+      const channels=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16));
+      const a=channels(palette[0]), b=palette[1]?channels(palette[1]):a, hot=[252,250,255];
+      const sprite=document.createElement("canvas");sprite.width=sprite.height=256;
+      const brush=sprite.getContext("2d"); if(!brush)return;
+      const conic=brush.createConicGradient?.(0,128,128);
+      if(conic)for(const [t,mix,alpha] of heatStops) {
+        const phase=palette.length===2 ? (.5+.5*Math.cos((t-.23)*Math.PI*2)) : 0;
+        const glare=palette.length===2?mix*.59:mix;
+        const color=a.map((channel,i)=>{
+          const base=channel+(b[i]-channel)*phase;
+          return Math.round(base+(hot[i]-base)*glare);
         });
+        conic.addColorStop(t,"rgba("+color.join(",")+","+alpha+")");
       }
-      const conic=typeof ctx.createConicGradient==="function"?ctx.createConicGradient(angle,W*.5,H*.5):null;
-      if(conic) for(const [t,color] of paintColors)conic.addColorStop(t,color);
-      ctx.clearRect(0,0,W,H);
-      ctx.fillStyle=conic||`rgba(${tintRGB.map(Math.round).join(",")},.62)`;
-      ctx.fillRect(0,0,W,H);
-      ctx.globalCompositeOperation="destination-in";
-      ctx.drawImage(fringe,0,0);
-      ctx.globalCompositeOperation="source-over";
+      brush.fillStyle=conic||palette[0];brush.fillRect(0,0,256,256);
+      wheel.src=sprite.toDataURL();
+      textureKey=signature;
+    }
+    function syncNeon(pos,run) {
+      const shown=opts.glow>0;
+      if(edge.hidden===shown)edge.hidden=!shown;
+      if(shown)setNeonTexture();
+      const allow=shown&&motion()&&!document.hidden;
+      if(!allow){
+        if(rotor) { if(shown&&document.hidden&&rotorRun)rotor.pause(); else if(!shown||!motion()){rotor.cancel();rotor=null;} }
+        rotorRun=false;dirtyNeonPosition=true;return;
+      }
+      if(!wheel.animate)return;
+      const speed=opts.neon, period=neonPeriod(speed,total());
+      if(!rotor||speed!==rotorStyle||Math.abs(period-rotorPeriod)>.5) {
+        rotor?.cancel();
+        rotor=wheel.animate([{transform:"rotate(0turn)"},{transform:"rotate(1turn)"}],
+          {duration:period,iterations:Infinity,easing:"linear"});
+        rotor.pause();rotorPeriod=period;rotorStyle=speed;rotorRun=false;dirtyNeonPosition=true;
+      }
+      const phase=Math.max(0,pos)%period, dt=Math.abs((Number(rotor.currentTime)||0)%period-phase);
+      if(speed==="normal"&&(dirtyNeonPosition||track!==lastNeonTrack||Math.min(dt,period-dt)>(run?105:10)))rotor.currentTime=phase;
+      if(run!==rotorRun){if(run)rotor.play();else rotor.pause();rotorRun=run;}
+      lastNeonTrack=track;dirtyNeonPosition=false;
     }
 
     function fit() {
@@ -898,6 +918,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
 
     function changeLine(i, jump) {
+      const boxStyle=opts.boxStyle;
       const animateChange = !jump && motion() && playing();
       const positions = new Map();
       if (animateChange) for (const box of thread.children)
@@ -933,7 +954,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           animate(prior.querySelector(".tile"),[{transform:"scaleY(1.32)"},{transform:"scaleY(1)"}],230,"cubic-bezier(.23,.8,.26,1)");
       }
       const arrival=entrance(type,available,boxStyle);
-      if (window.__spicyglow_fixture) box.dataset.entrance = boxStyle;
+      box.dataset.entrance = boxStyle;
       animate(box,arrival.frames,arrival.duration,arrival.easing||"cubic-bezier(.22,.62,.26,1)");
       if (type === "map") {
         animate(box.querySelector(".pin"),[{opacity:0,scale:.25},{opacity:1,scale:1.15},{scale:1}],355,undefined,boxStyle==="glass" ? Math.round(arrival.duration*.52) : 160);
@@ -1079,7 +1100,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (!active || track !== uri) return;
         const hex = String(colors?.VIBRANT || colors?.PROMINENT || "").replace(/^#/, "");
         if (/^[0-9a-f]{6}$/i.test(hex)) albumHue = "#" + hex;
-        lastPaint = -Infinity;
+        syncNeon(msNow(),playing());
       } catch {}
     }
     function syncTrack(force = false) {
@@ -1098,7 +1119,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const token = ++serial;
       const id = uri.match(/^spotify:track:([A-Za-z0-9]{22})$/)?.[1];
       if (different) {
-        albumHue = "#9273ff"; lastPaint = -Infinity;
+        albumHue = "#9273ff"; dirtyNeonPosition=true;
         if (id && opts.accent === "art") color(uri);
       }
       for (const a of all(".title")) a.textContent = meta.title || item?.name || "SpicyGlow";
@@ -1134,11 +1155,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       const run = playing(), mute = get("getMute",false);
       if (run !== lastPlaying) {
-        neonLast = NaN;
+        dirtyNeonPosition=true;
         lastPlaying = run;
         stage.classList.toggle("pause", !run);
         for (const b of all(".play")) b.innerHTML = icon(run ? "pause" : "play");
-        lastPaint = -Infinity;
       }
       if (mute !== lastMute) {
         lastMute = mute;
@@ -1174,22 +1194,21 @@ input[type=range] { cursor:pointer; min-width:0 }
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
       if(active&&!document.hidden)frame=requestAnimationFrame(tick);
     }
-    listen(document,"visibilitychange",()=>{videoStep();lastPoll=-Infinity;lastFrame=-Infinity;wakeFrame();});
+    listen(document,"visibilitychange",()=>{videoStep();syncNeon(msNow(),playing());lastPoll=-Infinity;lastFrame=-Infinity;wakeFrame();});
 
     function tick(now) {
       if (!active) return;
       if (!document.hidden) {
         if (now - lastPoll >= 200) {
           syncTrack();
-          status(); videoStep();
+          status(); videoStep(); syncNeon(msNow(),lastPlaying);
           lastPoll = now;
         }
         if (now - lastFrame >= (lastPlaying && motion() ? 14 : 48)) {
           lastFrame = now;
           playhead = msNow();
           renderLyrics(playhead);
-          if (now-lastCoverFrame>=30) { updateCover(playhead); lastCoverFrame=now; }
-          paint(playhead, now, lastPlaying);
+          if (now-lastCoverFrame>=(opts.lightRender?55:24)) { updateCover(playhead); lastCoverFrame=now; }
         }
       }
       scheduleFrame();
@@ -1224,7 +1243,11 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (key === "accent" && opts.accent === "art" && track.startsWith("spotify:track:")) color(track);
       if (!key || key === "clock") resize();
       if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
-      lastPaint = -Infinity;
+      stage.classList.toggle("light-render",opts.lightRender);
+      $(".pair-picker").hidden=opts.accent!=="mix";
+      $(".color-a").hidden=!(opts.accent==="custom"||opts.accent==="mix"&&opts.neonPair==="custom");
+      $(".color-b").hidden=!(opts.accent==="mix"&&opts.neonPair==="custom");
+      if(!key||["neon","accent","glow","neonA","neonB","neonPair","reduce"].includes(key))syncNeon(msNow(),playing());
       if (!key || ["mode","offset","reduce","lyricAnimation"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
@@ -1276,7 +1299,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const target = clamp(Math.round(ms), 0, total());
       P.seek(target === 1 ? 0 : target);
       lastMs = -Infinity;
-      lastPaint = -Infinity;
+      dirtyNeonPosition=true;
       lastPoll = -Infinity;
     }
     const actions = {
@@ -1335,6 +1358,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     listen($(".seek input"),"pointercancel",() => { dragging = false; });
     listen($(".file"),"change",importLyrics);
     if(!coverPreview)listen($(".cover-file"),"change",importCover);
+    if(window.__spicyglow_fixture)listen(window,"spicy-box-style",event=>{
+      if(boxOptions.includes(event.detail)){opts.boxStyle=event.detail;apply("boxStyle");}
+    });
     listen(window,"keydown",e => {
       if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape") {
@@ -1357,7 +1383,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     },true);
     listen(window,"resize",resize);
     listen(reduced,"change",() => apply("reduce"));
-    const update = () => { if (active) { syncTrack(); videoStep(); lastPoll = -Infinity; wakeFrame(); } };
+    const update = () => { if (active) { syncTrack(); videoStep(); syncNeon(msNow(),playing()); lastPoll = -Infinity; wakeFrame(); } };
     P.addEventListener?.("songchange",update);
     P.addEventListener?.("onplaypause",update);
     function close() {
@@ -1366,7 +1392,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
       P.removeEventListener?.("onplaypause",update);
-      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); coverModule?.close();
+      stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); rotor?.cancel(); coverModule?.close();
       for (const anim of animations) anim.cancel();
       if (document.fullscreenElement === host) document.exitFullscreen?.().catch(() => {});
       host.remove();
