@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.11
+// VERSION: 1.5.12
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -192,8 +192,8 @@
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
   }
   function canvasFraming(mode,extra,x,y) {
-    if(!["fill","fit","trim"].includes(mode))mode="fill";
-    if(mode==="fit")return {mode,zoom:1,x:50,y:50,panX:0,panY:0};
+    if(!["fill","fit","trim","full"].includes(mode))mode="fill";
+    if(mode==="fit"||mode==="full")return {mode,zoom:1,x:50,y:50,panX:0,panY:0};
     const zoom=((mode==="trim"?128:100)+clamp(Number.isFinite(extra)?extra:0,0,100))/100;
     x=clamp(Number.isFinite(x)?x:50,0,100);y=clamp(Number.isFinite(y)?y:50,0,100);
     return {mode,zoom,x,y,panX:(50-x)*(zoom-1),panY:(50-y)*(zoom-1)};
@@ -823,6 +823,211 @@
     }};
   }
 
+  const clipSizes={
+    "720-vertical":[720,1280,8_000_000],"1080-vertical":[1080,1920,14_000_000],"2160-vertical":[2160,3840,33_000_000],
+    "1080-desktop":[1920,1080,14_000_000],"2160-desktop":[3840,2160,33_000_000]
+  };
+  function clipTime(text){
+    const value=String(text||"").trim();
+    const m=value.match(/^(?:(\d{1,3}):([0-5]\d)|(\d{1,5}))(?:\.(\d{1,3}))?$/);
+    if(!m)return NaN;
+    return (+m[1]*60||0)*1000+(+(m[2]??m[3]))*1000+Number((m[4]||"").padEnd(3,"0"));
+  }
+  function clipBounds(start,end,duration,quality){
+    if(!clipSizes[quality])throw Error("Choose an export size.");
+    if(!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(duration)||start<0||end>duration||end-start<1000)
+      throw Error("Choose a valid start and end within this song (at least 1 second).");
+    if(end-start>(quality.startsWith("2160")?20_000:45_000))throw Error("Maximum length: 20 seconds at 4K or 45 seconds at 1080p.");
+    return [start,end];
+  }
+  function clipRegion(w,h,viewportWidth,viewportHeight,rect){
+    if(!(w>0&&h>0&&viewportWidth>0&&viewportHeight>0))throw Error("Capture has no video.");
+    if(Math.abs(w/h-viewportWidth/viewportHeight)/(w/h)>.04)
+      throw Error("Capture size does not match fullscreen Spotify. Select its tab or window.");
+    const fx=w/viewportWidth,fy=h/viewportHeight;
+    const x=clamp(rect.left*fx,0,w),y=clamp(rect.top*fy,0,h);
+    const cw=clamp(rect.width*fx,0,w-x),ch=clamp(rect.height*fy,0,h-y);
+    if(!(cw>0&&ch>0))throw Error("The SpicyGlow view is outside the capture.");
+    return [x,y,cw,ch];
+  }
+  function clipMimeOptions(format,Recorder){
+    const webm=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"];
+    const mp4=["video/mp4","video/mp4;codecs=avc1.420034"];
+    const supported=format==="mp4"?mp4:format==="webm"?webm:[...webm,...mp4];
+    return supported.filter(m=>{try{return Recorder.isTypeSupported(m);}catch{return false;}});
+  }
+  function makeClipRecorder({stage,host,marker,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
+    let controller=null,busy=false;
+    const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    async function waitFor(check,ms,signal,message){
+      const until=performance.now()+ms;
+      while(!signal.aborted&&performance.now()<until){
+        if(check())return;
+        await sleep(35);
+      }
+      if(signal.aborted)throw Error("Clip cancelled.");
+      throw Error(message);
+    }
+    async function save({start,end,quality,fps,format}){
+      if(busy)return;
+      if(!navigator.mediaDevices?.getDisplayMedia||typeof MediaRecorder!=="function"||typeof HTMLCanvasElement.prototype.captureStream!=="function"){
+        status("This Spotify build cannot share its window with Clip Export. No file was saved.");return;
+      }
+      if(document.fullscreenElement!==host){status("Press F for fullscreen lyrics, reopen Settings, then try again.");return;}
+      const mimes=clipMimeOptions(format,MediaRecorder);
+      if(!mimes.length){status("That recording format is not supported here. Try Auto or WebM.");return;}
+      const trackID=windowID();
+      if(!trackID){status("Play a Spotify song first.");return;}
+      busy=true;
+      const  cancel=new AbortController(),signal=cancel.signal;
+      controller=cancel;
+      let input,output,video,canvas,rec,raf=0,started=false;
+      let wasPlaying=false,initialPosition=0,preview=false;
+      const original=()=>currentTrack()===trackID;
+      const check=()=>{
+        if(signal.aborted)throw Error("Clip cancelled.");
+        if(!original())throw Error("Track changed before the clip could finish.");
+        if(document.fullscreenElement!==host)throw Error("Fullscreen was closed. No clip was saved.");
+        if(input?.getVideoTracks?.()[0]?.readyState==="ended")throw Error("Window sharing stopped. No clip was saved.");
+      };
+      try{
+        status("Choose only the Spotify window or its tab in the share picker.");
+        input=await navigator.mediaDevices.getDisplayMedia({
+          video:{displaySurface:"window",frameRate:{ideal:fps,max:fps}},
+          audio:false,systemAudio:"exclude",selfBrowserSurface:"include",surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude"
+        });
+        check();
+        const first=input.getVideoTracks()[0], surface=first?.getSettings?.().displaySurface;
+        if(!first||!["window","browser"].includes(surface))throw Error("Only a window or tab can be saved. Do not share the entire screen.");
+        first.addEventListener("ended",()=>cancel.abort(),{once:true});
+        video=document.createElement("video");
+        video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([first]);
+        await video.play();
+        await waitFor(()=>video.videoWidth>0,3000,signal,"The shared window did not provide video.");
+        check();
+        initialPosition=progress();wasPlaying=playing();preview=true;enter(quality.endsWith("vertical"));
+        // Verify the chosen surface contains this exact SpicyGlow view before
+        // starting the encoder. Only read three pixels, locally, with consent.
+        const palette=["#ff1a54","#20f263","#3158ff","#ffdf22","#ed39ec","#05ecf4"];
+        const idx=crypto.getRandomValues(new Uint8Array(1))[0]%palette.length;
+        const colors=[palette[idx],palette[(idx+2)%palette.length],palette[(idx+4)%palette.length]];
+        marker.dataset.clipColors=colors.join(",");
+        marker.style.background="linear-gradient(to right,"+colors[0]+" 0% 33.3%,"+colors[1]+" 33.3% 66.6%,"+colors[2]+" 66.6% 100%)";
+        marker.hidden=false;
+        const probe=document.createElement("canvas");probe.width=3;probe.height=1;
+        const p=probe.getContext("2d",{willReadFrequently:true});
+        if(!p)throw Error("Cannot verify the shared Spotify window.");
+        const checkMarker=()=>{
+          const box=marker.getBoundingClientRect();
+          const origin=clipRegion(video.videoWidth,video.videoHeight,innerWidth,innerHeight,box);
+          for(let i=0;i<3;i++)p.drawImage(video,Math.floor(origin[0]+origin[2]*(i+.5)/3),
+            Math.floor(origin[1]+origin[3]/2),1,1,i,0,1,1);
+          const pixels=p.getImageData(0,0,3,1).data;
+          return colors.every((hex,i)=>[1,3,5].every((at,j)=>Math.abs(parseInt(hex.slice(at,at+2),16)-pixels[i*4+j])<52));
+        };
+        await waitFor(checkMarker,2000,signal,"The shared surface does not match this SpicyGlow view. Choose the Spotify window.");
+        marker.hidden=true;
+        // Capture pipelines can have a queued frame; allow it to refresh before recording.
+        await sleep(200);
+        if(playing())await toggle();
+        seek(start);
+        await waitFor(()=>original()&&!playing()&&Math.abs(progress()-start)<160,4500,signal,"Spotify did not seek to the start time.");
+        await nextFrame();await nextFrame();
+        check();
+        const rect=stage.getBoundingClientRect();
+        const origin=clipRegion(video.videoWidth,video.videoHeight,innerWidth,innerHeight,rect);
+        const sourceWidth=video.videoWidth,sourceHeight=video.videoHeight;
+        const [w,h,videoBitsPerSecond]=clipSizes[quality];
+        canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+        const ctx=canvas.getContext("2d",{alpha:false});
+        if(!ctx)throw Error("The export canvas is unavailable.");
+        const scale=Math.min(w/origin[2],h/origin[3]),fw=origin[2]*scale,fh=origin[3]*scale;
+        const fill=()=>{ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);ctx.drawImage(video,...origin,(w-fw)/2,(h-fh)/2,fw,fh);};
+        fill();
+        output=canvas.captureStream(0);
+        let explicit=output.getVideoTracks()[0];
+        if(typeof explicit?.requestFrame!=="function"){
+          explicit?.stop();output=canvas.captureStream(fps);explicit=null;
+        }
+        for(const mimeType of mimes){
+          try{rec=new MediaRecorder(output,{mimeType,videoBitsPerSecond});break;}catch{}
+        }
+        if(!rec)throw Error("The encoder cannot start. Try 1080p or WebM.");
+        const chunks=[];
+        let bytes=0, ownProblem="", finished=false, presented=0;
+        const result=new Promise((resolve,reject)=>{
+          rec.ondataavailable=e=>{
+            if(e.data.size){
+              bytes+=e.data.size;
+              if(bytes>128*1024*1024){ownProblem="Clip exceeds the local memory limit. Choose a shorter range.";cancel.abort();}
+              else chunks.push(e.data);
+            }
+          };
+          rec.onerror=()=>{ownProblem="The device encoder could not finish.";cancel.abort();reject(Error(ownProblem));};
+          rec.onstop=()=>{finished=true;resolve(new Blob(chunks,{type:rec.mimeType||"video/webm"}));};
+        });
+        result.catch(()=>{}); // An encoder error can arrive before playback has reached its end.
+        const startWall=performance.now();
+        let nextFrameAt=startWall;
+        const pump=(now)=>{
+          if(signal.aborted||finished)return;
+          if(video.videoWidth!==sourceWidth||video.videoHeight!==sourceHeight){ownProblem="Capture size changed.";cancel.abort();return;}
+          if(now>=nextFrameAt-1){
+            fill();explicit?.requestFrame();presented++;nextFrameAt+=1000/fps;
+            if(now>nextFrameAt+1000/fps)nextFrameAt=now+1000/fps;
+          }
+          raf=requestAnimationFrame(pump);
+        };
+        rec.start(200);pump(startWall);
+        started=true;
+        if(!playing())await toggle();
+        let reached=false,lastPos=start,lastCheck=performance.now();
+        const deadline=startWall+(end-start)+5000;
+        while(performance.now()<deadline&&!signal.aborted){
+          check();
+          const p=progress(),now=performance.now();
+          if(p-lastPos>(now-lastCheck)+1050||p<lastPos-900)throw Error("Playback jumped during capture. No clip was saved.");
+          lastPos=p;lastCheck=now;
+          if(p>=end-18){reached=true;break;}
+          if(performance.now()>startWall+1700&&(!playing()||Math.abs(progress()-start)<150))throw Error("Playback stalled during the clip.");
+          await sleep(17);
+        }
+        if(ownProblem)throw Error(ownProblem);
+        check();
+        if(!reached)throw Error("Spotify did not reach the end time.");
+        if(rec.state!=="inactive")rec.stop();
+        let timeout;
+        const file=await Promise.race([result,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("The encoder did not finish saving.")),6000);})]).finally(()=>clearTimeout(timeout));
+        if(!file.size)throw Error(format==="mp4"?"This player did not produce MP4 data. Use Auto or WebM.":"No video data was recorded. Try 30 FPS or 1080p.");
+        const deliveredFps=presented/Math.max(.001,(performance.now()-startWall)/1000);
+        if(deliveredFps<12)throw Error("Capture frame rate was too low. Try a smaller size or a lower frame rate.");
+        onDone(file,start,end,quality,fps);
+        status("Clip ready. Select Download file.");
+      }catch(err){
+        status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
+      }finally{
+        if(raf)cancelAnimationFrame(raf);
+
+        if(rec&&rec.state!=="inactive")try{rec.stop();}catch{}
+        for(const track of [...(input?.getTracks?.()||[]),...(output?.getTracks?.()||[])])track.stop();
+        if(video){video.pause();video.srcObject=null;}
+        if(canvas){canvas.width=1;canvas.height=1;}
+        marker.hidden=true;busy=false;controller=null;
+        if(preview){
+          if(original()){
+            try{
+              if(playing()!==wasPlaying)await toggle();
+              if(started||Math.abs(progress()-initialPosition)>160)seek(initialPosition);
+            }catch{}
+          }
+          leave();
+        }
+      }
+    }
+    return {save, abort:()=>controller?.abort(), get busy(){return busy;}};
+  }
+
   const localArtworkMax=16*1024*1024;
   function localAlbumKey(item){
     if(!spotifyTrackUri.test(item?.uri||""))return "";
@@ -1029,7 +1234,7 @@
   }
 
   // V11's edge renderer, isolated from its old fullscreen hooks and other effects.
-  function makeV11Bezel(canvas, S, opts) {
+  function makeV11Bezel(canvas, S, opts, onPalette=()=>{}) {
     const gpuCanvas=canvas.cloneNode?.(false), gpu=gpuCanvas&&makeV11GL(gpuCanvas);
     let gpuLive=!!gpu, surface=canvas, ctx=null;
     if(gpuLive){surface=gpuCanvas;canvas.replaceWith(surface);}
@@ -1238,7 +1443,7 @@
     function refreshTrack(next, art) {
       if (next!==uri) {
         uri=next; audio=null; pos=.15; loudGlow=.45; paintNeeded=true;
-        coverTone=[222,222,228]; image=""; ++paletteSeq;
+        coverTone=[222,222,228]; image=""; ++paletteSeq;onPalette(null);
         const id=++sequence;
         reportedMode="no-beat-data";
         if (/^spotify:track:[a-z0-9]{22}$/i.test(uri) && typeof S.getAudioData==="function") {
@@ -1269,7 +1474,7 @@
           try {colour=coverColour(await S.colorExtractor?.(key));} catch {}
         }
         if(dead||version!==paletteSeq)return;
-        if(colour)coverTone=harmony(colour).edge;
+        if(colour){coverTone=harmony(colour).edge;onPalette(colour);}
         paintNeeded=true;
       }).catch(()=>{});
     }
@@ -1355,7 +1560,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipMimeOptions, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1381,7 +1586,7 @@
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
   opts.neonA=colorValue(opts.neonA); opts.neonB=colorValue(opts.neonB,"#31d8ed");
   if (!["spotify","photo"].includes(opts.artSource)) opts.artSource="spotify";
-  if(!["fill","fit","trim"].includes(opts.canvasFrame))opts.canvasFrame="fill";
+  if(!["fill","fit","trim","full"].includes(opts.canvasFrame))opts.canvasFrame="fill";
   for(const key of ["canvasZoom","canvasX","canvasY"])opts[key]=clamp(Number.isFinite(opts[key])?opts[key]:defaults[key],0,100);
   if(!["art","ice","custom","mix"].includes(opts.bezelAccent))opts.bezelAccent="art";
   if(!["normal","strong","ultra"].includes(opts.neon))opts.neon="normal";
@@ -1404,6 +1609,21 @@
   color:#fff; text-rendering:optimizeLegibility; user-select:none; -webkit-font-smoothing:antialiased;
 }
 button, input, select { font:inherit; color:inherit; accent-color:var(--blue) }
+:host([data-clip]) {background:#000!important}
+.stage.clip-exporting :is(.tools,.seek,.rail,.panel,.traffic,.dock) {display:none!important}
+.stage.clip-mobile {inset:auto;left:50%;top:50%;width:min(100vw,56.25vh);height:min(100vh,177.7778vw);transform:translate(-50%,-50%);container-type:inline-size;--v:1.12cqw;--u:1.5cqw}
+.stage.clip-mobile .conversation {width:88%;top:47%;font-size:clamp(13px,5.25cqw,54px);gap:3.4cqw}
+.stage.clip-mobile .bubble {max-width:82%}
+.stage.clip-mobile .map {width:87%;max-width:87%}
+.stage.clip-mobile .clock {top:13%}
+.stage.clip-mobile .time {font-size:14cqw}
+.stage.clip-mobile .day {font-size:3.8cqw}
+.clip-range input {width:7em;padding:3px 6px;border:1px solid #8997b372;background:#111827;border-radius:7px}
+.clip-range label {gap:7px}
+.clip-range button {padding:5px 9px}
+.clip-marker {position:absolute;z-index:20;left:12%;top:12%;width:90px;height:30px;pointer-events:none}
+.clip-download[aria-disabled=true] {display:none}
+.clip-download {color:#b5dfff}
 button, select { cursor:pointer; border:0; background:none; padding:0 }
 button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #9fe0ff; outline-offset:3px }
 button { position:relative; display:inline-flex; justify-content:center; align-items:center; transition:background .16s,transform .18s,opacity .25s }
@@ -1423,7 +1643,15 @@ input[type=range] { cursor:pointer; min-width:0 }
   transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1))
     translate3d(var(--canvas-pan-x,0%),var(--canvas-pan-y,0%),0) scale(var(--canvas-frame-zoom,1));
 }
-.stage[data-canvas-frame="fit"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
+.stage[data-canvas-frame="fit"] .cover-video.canvas-visual,
+.stage[data-canvas-frame="full"] .cover-video.canvas-visual {object-fit:contain;object-position:center;transform:none}
+.stage[data-canvas-frame="full"] .wall.playing-cover {
+  background:#182634;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--album-fill,#607c9b) 42%,#111520),
+    color-mix(in srgb,var(--album-fill,#607c9b) 66%,#101522) 48%,
+    color-mix(in srgb,var(--album-fill,#607c9b) 44%,#10131d));
+}
+.stage[data-canvas-frame="full"] .wall.playing-cover .shade {background:transparent}
 .wall.playing-cover .art { visibility:hidden }
 .art {
   object-fit:cover; object-position:center;
@@ -1677,12 +1905,22 @@ input[type=range] { cursor:pointer; min-width:0 }
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
         <fieldset>
+          <fieldset class="clip-range"><legend>Clip Export</legend>
+            <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
+            <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
+            <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
+            <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="60">Up to 60 FPS</option><option value="30">Up to 30 FPS</option></select></label>
+            <label>Format <select class="clip-format" aria-label="Clip format"><option value="auto">Auto (recommended)</option><option value="mp4">MP4 (if supported)</option><option value="webm">WebM</option></select></label>
+            <small>Press F for fullscreen before exporting. Select only the Spotify window or your own tab. Visual-only; no Spotify audio. Esc cancels a recording.</small>
+            <footer><button type="button" class="clip-go">Capture Clip</button> <a class="clip-download" aria-disabled="true" target="_self">Download file</a></footer>
+            <small class="clip-status" role="status"></small>
+          </fieldset>
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
           <label>Cover artwork<select data-opt="artSource"><option value="spotify">Spotify Canvas when available</option><option value="photo">Original artwork</option></select></label>
-          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
+          <label class="canvas-frame-control">Canvas framing<select data-opt="canvasFrame"><option value="fill">Fill Screen</option><option value="full">Full Video + Colour Fill</option><option value="fit">Fit Whole</option><option value="trim">Trim Frame</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Horizontal framing<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
           <label class="canvas-frame-detail">Vertical framing (0 = top)<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
@@ -1712,6 +1950,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         </fieldset>
         <footer><button data-do="album">Album</button><button data-do="lyrics">Lyrics</button><button data-do="close">Exit</button></footer>
       </aside>
+      <div class="clip-marker" hidden aria-hidden="true"></div>
     </div>`;
 
 
@@ -1723,7 +1962,10 @@ input[type=range] { cursor:pointer; min-width:0 }
     root.innerHTML = ui; // Only static extension markup. All track data uses textContent.
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const stage = $(".stage"), panel = $(".panel"), wall = $(".wall");
-    const thread=$(".conversation"), bezel=makeV11Bezel($(".v11-bezel"),S,opts);
+    const thread=$(".conversation"), bezel=makeV11Bezel($(".v11-bezel"),S,opts,colour=>{
+      if(!colour){wall.style.removeProperty("--album-fill");return;}
+      wall.style.setProperty("--album-fill","rgb("+colour.map(c=>Math.round(clamp(c,0,255))).join(",")+")");
+    });
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off", localReady=false;
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
@@ -1772,6 +2014,43 @@ input[type=range] { cursor:pointer; min-width:0 }
     const total = () => Number(get("getDuration")) || Number(P.data?.item?.metadata?.duration) || 0;
     const format = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
     const playing = () => !!get("isPlaying", false);
+    let clipURL="";
+    const clipStatus=$(".clip-status"),clipDownload=$(".clip-download");
+    const currentID=()=>P.data?.item?.uri||"";
+    function clearClip(){
+      if(clipURL)URL.revokeObjectURL(clipURL);
+      clipURL="";clipDownload.removeAttribute("href");clipDownload.setAttribute("aria-disabled","true");
+    }
+    const clipRecorder=makeClipRecorder({
+      stage,host,marker:$(".clip-marker"),windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
+      toggle:()=>P.togglePlay(),status:text=>{clipStatus.textContent=text;},
+      enter:portrait=>{
+        settings(false);stopIntro();view("live");
+        host.dataset.clip="on";stage.classList.add("clip-exporting");stage.classList.toggle("clip-mobile",portrait);resize();
+      },
+      leave:()=>{
+        delete host.dataset.clip;stage.classList.remove("clip-exporting","clip-mobile");
+        if(active){resize();settings(true);}
+      },
+      onDone:(blob,start,end,quality,fps)=>{
+        clearClip();clipURL=URL.createObjectURL(blob);
+        const name=String(P.data?.item?.metadata?.title||"SpicyGlow").replace(/[^\p{L}\p{N}_ -]/gu,"").trim().slice(0,60)||"SpicyGlow";
+        const ext=blob.type.includes("mp4")?"mp4":"webm";
+        clipDownload.download=`${name}-${quality}-${Math.floor(start/1000)}-${Math.round(end/1000)}.${ext}`;
+        clipDownload.href=clipURL;clipDownload.setAttribute("aria-disabled","false");
+      }
+    });
+    function clipMark(input){const t=msNow();$(input).value=format(t)+"."+String(Math.round(t)%1000).padStart(3,"0");}
+    listen($(".clip-mark-in"),"click",()=>clipMark(".clip-start"));
+    listen($(".clip-mark-out"),"click",()=>clipMark(".clip-end"));
+    listen($(".clip-go"),"click",()=>{
+      if(clipRecorder.busy)return;
+      const quality=$(".clip-size").value;
+      try{
+        const [start,end]=clipBounds(clipTime($(".clip-start").value),clipTime($(".clip-end").value),total(),quality);
+        clearClip();clipRecorder.save({start,end,quality,fps:Number($(".clip-fps").value)===30?30:60,format:$(".clip-format").value});
+      }catch(error){clipStatus.textContent=error.message;}
+    });
     let active = true, mode = "", track = "";
     let serial = 0, lookup, lines = [];
     let cursor = -2, kineticNodes = [], kineticSeen = 0, lyricLead = 0, lastMs = -1, lastFrame = -Infinity, lastPoll = -Infinity;
@@ -2174,7 +2453,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         $(".canvas-zoom-value").textContent=Math.round(frame.zoom*100)+"%";
         $(".canvas-frame-control").hidden=opts.artSource==="photo";
         $(".m8-settings").hidden=opts.artSource==="photo";
-        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit";
+        for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit"||frame.mode==="full";
       }
       for (const el of all("[data-opt]")) {
         const val = opts[el.dataset.opt];
@@ -2318,7 +2597,11 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape") {
         e.preventDefault(); e.stopImmediatePropagation();
-        if (!panel.hidden) settings(false); else close();
+        if(clipRecorder.busy)clipRecorder.abort();else if (!panel.hidden) settings(false); else close();
+        return;
+      }
+      if(clipRecorder.busy){
+        e.preventDefault();e.stopImmediatePropagation();
         return;
       }
       wake();
@@ -2341,6 +2624,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     P.addEventListener?.("onplaypause",update);
     function close() {
       if (!active) return;
+      clipRecorder.abort();clearClip();
       active = false; serial++;
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
