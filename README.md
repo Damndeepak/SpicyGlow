@@ -2,7 +2,7 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/e61aca738e2178583ab22c6e84ae4d427ada8bf6/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/be6fa11a830d6e8047c84419e0b0761b4e14900c/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
@@ -44,7 +44,7 @@ Choose **Settings → Advanced settings → Cover artwork → Canvas framing →
 
 1. In **SpicyGlow → Settings → Export a clip**, choose **Connect Spotify window**, then share only the Spotify window or app tab. The browser or player prompts for each new sharing session, but not for each clip while that stream remains connected.
 2. After the initial picker closes, press **F** and reopen **Settings → Export a clip**. Select start/end and size. Frame rate and format are under **Export options**. **Capture Clip** uses the existing connection, so it does not reopen the share picker.
-3. Downloads is the default. The finished clip requests an automatic download through Spotify’s download handler. If the file is missing, use **Download clip**, or **Save clip as…** to save directly in Downloads if your client supports a file picker. **Choose Downloads for direct save** enables automatic writing to a selected folder while your permission is active. The previous clip remains available if another capture fails.
+3. Downloads is the default. The finished clip requests an automatic download through Spotify’s download handler. If the file is missing, use **Download clip**, or **Save clip as…** to save directly in Downloads if your client supports a file picker. **Choose Downloads for direct save** enables automatic writing to a selected folder while your permission is active. Selecting the folder after a preview is ready also saves that clip. The Saved popup appears only when a direct file write has been verified. The previous clip remains available if another capture fails.
 4. **Disconnect**, the system's **Stop sharing**, or closing SpicyGlow ends the connection. Permission is not persisted overnight or after restarting Spotify. No audio is recorded and nothing is uploaded.
 
 Exports show the cover artwork and lyrics without the edge neon or clock. Normal playback retains your previous settings. Once capture completes, **Saved-file preview** plays the same encoded local file used for download, not the uncompressed live rendering. The source crop and output resolution are shown below Clip Export. Higher target bitrates and detail-first capture help preserve text and cover edges, but the card does not invent detail when a low-resolution source is enlarged.
@@ -88,10 +88,10 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
     $target = Join-Path $dir 'spicy-glow.js'
     $temp = [System.IO.Path]::GetTempFileName()
     try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/e61aca738e2178583ab22c6e84ae4d427ada8bf6/spicy-glow.js'
+        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/be6fa11a830d6e8047c84419e0b0761b4e14900c/spicy-glow.js'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne '5f30c33b190cfd159ca4bd3dd10db08043dcf0c59616727b329cf187cedd0707') {
+        if ($hash -ne 'ee8a0d0438bf75cc0f53ae6daccd926e03a5ab425c9b86552304dcc26dfc1ac6') {
             throw 'The download did not match v1.5.19. Nothing installed.'
         }
         if (Test-Path -LiteralPath $target) {
@@ -110,7 +110,7 @@ Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-start
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/e61aca738e2178583ab22c6e84ae4d427ada8bf6/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/be6fa11a830d6e8047c84419e0b0761b4e14900c/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
