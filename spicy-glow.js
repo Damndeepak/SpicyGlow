@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.9
+// VERSION: 1.5.10
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -487,21 +487,26 @@
       return u.href;
     }catch{return "";}
   }
-  function artworkVariant(master,base,light=false) {
+  function artworkVariants(master,base,light=false,portrait=false) {
     if(typeof master!=="string"||master.length>65000||!master.startsWith("#EXTM3U")||
-      /#EXT-X-(?:SESSION-)?KEY\b/i.test(master))return "";
+      /#EXT-X-(?:SESSION-)?KEY\b/i.test(master))return [];
     const lines=master.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), accepted=[];
     for(let i=0;i<lines.length-1;i++){
       const line=lines[i];
       if(!line.startsWith("#EXT-X-STREAM-INF:")||!/\bCODECS="avc1\.[a-f0-9]+"/i.test(line))continue;
       const res=line.match(/\bRESOLUTION=(\d+)x(\d+)(?=,|$)/);
       const bw=Number(line.match(/(?:[:,])BANDWIDTH=(\d+)/)?.[1]||0);
-      if(!res||res[1]!==res[2]||Number(res[1])>(light?486:768)||!bw||bw>3_000_000)continue;
+      if(!res||!bw||bw>3_000_000)continue;
+      const w=Number(res[1]),h=Number(res[2]);
+      if(!w||!h||Math.max(w,h)>(light?486:768)||(portrait?h<=w:h!==w))continue;
       const url=appleArtworkURL(lines[i+1],"m3u8",base);
-      if(url)accepted.push({url,size:Number(res[1]),bw});
+      if(url)accepted.push({url,size:w*h,bw});
     }
     accepted.sort((a,b)=>b.size-a.size||a.bw-b.bw);
-    return accepted[0]?.url||"";
+    return [...new Set(accepted.map(x=>x.url))].slice(0,2);
+  }
+  function artworkVariant(master,base,light=false) {
+    return artworkVariants(master,base,light)[0]||"";
   }
   function singlePublicArtworkMedia(media,base) {
     if(typeof media!=="string"||media.length>40000||!media.startsWith("#EXTM3U")||
@@ -530,24 +535,60 @@
     }
     return count>0&&range===null&&time===null?file:"";
   }
-  async function resolveM8tec(artist,album,light,signal,fetcher=fetch) {
-    const address=new URL("/api/v1/artwork/search",ART_PROVIDER);
-    address.searchParams.set("artist",artist);address.searchParams.set("album",album);
+  async function resolveM8tec(artist,album,light,signal,fetcher=fetch,appleAlbum="") {
+    const address=new URL(appleAlbum?"/api/v1/artwork/url":"/api/v1/artwork/search",ART_PROVIDER);
+    if(appleAlbum)address.searchParams.set("url",appleAlbum);
+    else {address.searchParams.set("artist",artist);address.searchParams.set("album",album);}
     const get=url=>fetcher(url,{signal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     const metadata=await get(address.href);
     if(metadata.status===404)return "";
     if(!metadata.ok)throw Error("Artwork lookup failed");
     const raw=await metadata.text();
     if(raw.length>16000)return "";
-    const root=strictM8tecMatch(JSON.parse(raw),artist,album);
-    if(!root)return "";
-    const master=await get(root);
-    if(!master.ok)throw Error("Artwork video playlist unavailable");
-    const chosen=artworkVariant(await master.text(),root,light);
-    if(!chosen)return "";
-    const variant=await get(chosen);
-    if(!variant.ok)throw Error("Artwork video variant unavailable");
-    return singlePublicArtworkMedia(await variant.text(),chosen);
+    const data=JSON.parse(raw);
+    if(!artIdentity(artist)||!artIdentity(album)||artIdentity(data?.artist)!==artIdentity(artist)||
+       artIdentity(data?.album)!==artIdentity(album))return "";
+    const root=strictM8tecMatch(data,artist,album);
+    const tall=appleArtworkURL(data?.url_tall,"m3u8");
+    for(const [base,portrait] of [[root,false],[tall,true]]){
+      if(!base)continue;
+      const master=await get(base);
+      if(!master.ok)continue;
+      for(const variantURL of artworkVariants(await master.text(),base,light,portrait)){
+        const variant=await get(variantURL);
+        if(!variant.ok)continue;
+        const file=singlePublicArtworkMedia(await variant.text(),variantURL);
+        if(file)return file;
+      }
+    }
+    return "";
+  }
+  function exactAppleAlbum(data,artist,album){
+    if(!artIdentity(artist)||!artIdentity(album)||!Array.isArray(data?.results))return "";
+    const urls=new Set();
+    for(const row of data.results.slice(0,8)){
+      if(artIdentity(row?.artistName)!==artIdentity(artist)||artIdentity(row?.collectionName)!==artIdentity(album))continue;
+      try{
+        const u=new URL(row.collectionViewUrl);
+        if(u.origin!=="https://music.apple.com"||u.username||u.password||
+           !/^\/[a-z]{2}\/album\/[^/]+\/\d{5,18}$/i.test(u.pathname)||
+           u.pathname.split("/").pop()!==String(row.collectionId))continue;
+        u.search="";u.hash="";urls.add(u.href);
+      }catch{}
+    }
+    return urls.size===1?[...urls][0]:"";
+  }
+  async function resolveAppleMotion(artist,album,light,signal,fetcher=fetch){
+    const search=new URL("https://itunes.apple.com/search");
+    for(const [key,value] of [["term",artist+" "+album],["entity","album"],["limit","8"],["country","US"]])search.searchParams.set(key,value);
+    let exact="";
+    try {
+      const timeout=AbortSignal.timeout(4500);
+      const reqSignal=typeof AbortSignal.any==="function"&&signal?AbortSignal.any([signal,timeout]):(signal||timeout);
+      const res=await fetcher(search.href,{signal:reqSignal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+      if(res.ok){const raw=await res.text();if(raw.length<=64000)exact=exactAppleAlbum(JSON.parse(raw),artist,album);}
+    }catch{if(signal?.aborted)throw Error("Artwork lookup cancelled");}
+    return resolveM8tec(artist,album,light,signal,fetcher,exact);
   }
   async function resolveNopxx(artist,album,light,signal,fetcher=fetch) {
     const address=new URL("http://127.0.0.1:47631/artwork");
@@ -561,12 +602,12 @@
     return (light?[360,408,456,486]:[360,408,456,486,768]).includes(Number(resolution))?url:"";
   }
   function mountAlbumMotion(video,notify){
-    const resolvers={NopXx:resolveNopxx,M8TEC:resolveM8tec};
-    const timeouts={NopXx:10500,M8TEC:5000};
+    const resolvers={NopXx:resolveNopxx,M8TEC:resolveAppleMotion};
+    const timeouts={NopXx:10500,M8TEC:18000};
     let profile="",quality=false,scanned=new Set(),activeProvider="",chosenToken="";
     let sawFailure=false;
     const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
-    let due=0,lastState="",lastTime=NaN, playing=false, closed=false;
+    let due=0,lastState="",lastTime=NaN,lastAdvance=0, playing=false, closed=false;
     function note(state){
       const provider=activeProvider||"";
       const label=state+":"+provider;
@@ -583,7 +624,7 @@
       if(!source||!playing||video.readyState<2||video.error||video.mediaKeys)return;
       const t=video.currentTime;
       if(!Number.isFinite(t))return;
-      if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){video.hidden=false;note("ready");}
+      if(Number.isFinite(lastTime)&&Math.abs(t-lastTime)>.008){lastAdvance=performance.now();video.hidden=false;note("ready");}
       lastTime=t;
     }
     function failPlayback(){
@@ -600,7 +641,7 @@
     }
     function load(url){
       if(closed)return;
-      source=url;video.muted=true;video.loop=true;video.src=url;note("loading");if(playing)play();
+      source=url;lastAdvance=performance.now();video.muted=true;video.loop=true;video.src=url;note("loading");if(playing)play();
       clearTimeout(timer);
       const version=epoch;
       timer=setTimeout(()=>{
@@ -625,7 +666,7 @@
       }
       if(!route||!key){note("off");return;}
       if(!running){if(toggled&&source)video.pause();return;}
-      if(source){if(toggled)play();return;}
+      if(source){if(toggled){lastAdvance=now;play();}else if(now-lastAdvance>5200)failPlayback();return;}
       if(attempt)return;
       const provider=options.find(name=>!scanned.has(name));
       if(!provider){activeProvider="";note(sawFailure?"error":"none");return;}
@@ -1193,7 +1234,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, mountAlbumMotion, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1539,7 +1580,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("reduce","Reduce motion")}
         </fieldset>
         <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
-        <fieldset class="m8-settings">${check("m8Fallback","M8TEC album art fallback")}<small>When Spotify has no usable Canvas, sends album and artist names to M8TEC to look for an exact animated cover.</small>${check("nopxxFallback","NopXx album art fallback")}<small>Requires the local NopXx helper. Sends only artist and album names to NopXx. When both providers are on, NopXx is tried first after Spotify Canvas.</small><small class="m8-status" role="status"></small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","Apple Music motion artwork (auto)")}<small>Looks up the exact release in Apple’s catalog and uses M8TEC’s public lookup. Only album and artist names or the matching public album link are sent. Video plays from Apple Music, no local helper. Spotify Canvas remains available if Apple artwork cannot play.</small><small class="m8-status" role="status"></small></fieldset>
           <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
           <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Save a video for the current album on this PC. It plays before online artwork, with no helper.</small><small class="local-status" role="status"></small></fieldset>
         <fieldset>${check("lrclib","Try LRCLIB if missing")}
@@ -1567,7 +1608,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
       altState=state;showArt();
-      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${provider} for this album…`,loading:`Loading animated album cover · ${provider}`,ready:`Animated album cover · ${provider}`,none:"No exact animated cover for this album",error:"Animated artwork unavailable. If NopXx is on, check that its local helper is running."})[state]||"";
+      const label=provider==="M8TEC"?"Apple Music":provider;
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
     });
     const localModule=mountLocalArtwork($(".local-art"),(state,ready)=>{
       localReady=ready;showArt();
@@ -1952,8 +1994,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
       const item=P.data?.item, run=playing(), allow=opts.artSource==="spotify"&&motion()&&!document.hidden, now=performance.now();
       const local=localModule.step(localAlbumKey(item),allow,run);
-      coverModule.step(item?.uri||"",run,allow&&!local,now);
-      m8Module.step(item,run,allow&&!local&&["unavailable","panel","stalled"].includes(nativeState),activeLight,now,opts.nopxxFallback,opts.m8Fallback);
+      m8Module.step(item,run,allow&&!local&&opts.m8Fallback,activeLight,now,false,opts.m8Fallback);
+      coverModule.step(item?.uri||"",run,allow&&!local&&altState!=="ready",now);
     }
     function scheduleFrame() {
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
