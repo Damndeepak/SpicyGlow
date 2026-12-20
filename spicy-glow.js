@@ -377,8 +377,8 @@
         "precision highp float; varying vec2 xy; uniform vec2 size; uniform float phase; uniform float gain; uniform vec3 colour;",
         "void main(){ vec2 p=xy*size; vec2 halfSize=size*.5; vec2 direction=p-halfSize;",
         "vec2 ratio=halfSize/max(vec2(.00001),abs(direction)); vec2 edge=halfSize+direction*min(ratio.x,ratio.y);",
-        "float distance=ratio.x<=ratio.y ? (direction.x>=0. ? size.x+edge.y : 2.*size.x+2.*size.y-edge.y) : (direction.y>=0. ? 2.*size.x+size.y-edge.x : edge.x);",
-        "float d=fract(distance/(2.*(size.x+size.y))-phase+.5)-.5; float s=d/(d<0.?.215:.113);",
+        "float perimeterDistance=ratio.x<=ratio.y ? (direction.x>=0. ? size.x+edge.y : 2.*size.x+2.*size.y-edge.y) : (direction.y>=0. ? 2.*size.x+size.y-edge.x : edge.x);",
+        "float d=fract(perimeterDistance/(2.*(size.x+size.y))-phase+.5)-.5; float s=d/(d<0.?.215:.113);",
         "float intensity=exp(-.5*s*s)*smoothstep(0.,.115,.5-abs(d));",
         "float a=clamp(gain*intensity,0.,.97); gl_FragColor=vec4(colour*a,a); }"
       ].join("\n"));
@@ -726,7 +726,7 @@
     function step(now,sec,live,allowed,light,next,art) {
       if(dead||(!gpuLive&&!ctx)||!path)return;
       const show=opts.neonEnabled&&opts.glow>0&&live&&allowed&&!document.hidden&&(gpuLive||typeof ctx.createConicGradient==="function");
-      if(surface.hidden===show)surface.hidden=!show;
+      if(surface.hidden!==!show)surface.hidden=!show;
       if(!show){stamp=0;paintNeeded=true;return;}
       if(light!==priorLight){priorLight=light;raster();}
       const sampleArt=opts.bezelAccent==="art"&&opts.theme!=="mono"?art:"";
