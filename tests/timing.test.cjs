@@ -139,3 +139,19 @@ test("quick bubble entrance has bounded squash, overshoot and final rest", () =>
   assert.equal(bubbleLead(2000),112);
   assert.equal(bubbleLead(2000,false),0);
 });
+
+test("lyric width grows with its saved value and clamps at both ends", () => {
+  const {lyricWidths}=require("../spicy-glow.js");
+  assert.deepEqual(lyricWidths(42),lyricWidths(85));
+  assert.deepEqual(lyricWidths(160),lyricWidths(135));
+  assert.deepEqual(lyricWidths(NaN),lyricWidths(110));
+  assert.ok(lyricWidths(110).letter>lyricWidths(100).letter);
+  assert.ok(lyricWidths(130).room>lyricWidths(110).room);
+});
+
+test("glow backing store retains aspect ratio and is capped independently of screen DPI", () => {
+  const {glowSize}=require("../spicy-glow.js");
+  assert.deepEqual(glowSize(1920,1080,2),[720,405]);
+  assert.deepEqual(glowSize(1080,1920,2),[242,430]);
+  assert.deepEqual(glowSize(320,180,1),[320,180]);
+});
