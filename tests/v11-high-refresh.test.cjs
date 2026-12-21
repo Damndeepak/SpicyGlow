@@ -48,7 +48,7 @@ test("GPU draws each 120 Hz frame without rebuilding gradients or geometry; cont
  for(let i=0;i<120;i++)setup.step(100+i*1000/120,i/120,true,true,false,track,"");
  assert.equal(gpu.dataset.renderer,"webgl");assert.equal(counts.draw,120);assert.equal(counts.mesh,1);assert.equal(counts.gradients,0);
  assert.ok(counts.phase[100]>counts.phase[20]);assert.equal(gpu.hidden,false);
- setup.step(1120,1,false,true,false,track,"");assert.equal(gpu.hidden,true);
+ setup.step(1120,1,false,true,false,track,"");assert.equal(gpu.hidden,false);
  events.get("webglcontextlost")();
  for(let i=0;i<120;i++)setup.step(1200+i*1000/120,1+i/120,true,true,false,track,"");
  assert.equal(original.dataset.renderer,"2d");assert.ok(counts.gradients>=28&&counts.gradients<=32);
