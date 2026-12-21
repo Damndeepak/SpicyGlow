@@ -46,3 +46,9 @@ test("balanced 45 FPS accepts the measured 47–48 FPS source and rejects a slow
   assert.equal(phoneFramePacing(480,10000,130,45),false);
   assert.equal(phoneFramePacing(480,10000,42,60),false);
 });
+test("45 FPS stays exact and a 24 frame-per-second window is not marked smooth",()=>{
+ const a=phoneClipArgs("capture","6",45);
+ assert.equal(a[a.indexOf("-vf")+1],"fps=45,format=yuv420p");
+ assert.equal(phoneFramePacing(144,6000,60,45),false);
+ assert.equal(phoneFramePacing(270,6000,37,45),true);
+});
