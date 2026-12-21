@@ -74,3 +74,14 @@ test("portrait and landscape inset the crop without stretching or touching any e
     assert.ok(Math.abs(sy+sh/2-(y+ch/2))<1e-8);
   }
 });
+test("capture-only cadence marker is outside any saved 45 FPS crop",()=>{
+ const {clipCadenceInset}=require("../spicy-glow.js");
+ for(const [w,h,vw,vh] of [[1920,1080,1920,1080],[2560,1600,1280,800],[1920,1200,1536,960],[1080,1920,540,960]]){
+  const inset=clipCadenceInset(w,h,vw,vh);
+  for(const [ow,oh] of [[720,1280],[1920,1080]]){
+   const crop=clipCleanRegion([0,0,w,h],ow,oh,inset);
+   assert.ok(crop[0]>(6*w/vw)&&crop[1]>(6*h/vh));
+   assert.ok(Math.abs(crop[2]/crop[3]-ow/oh)<1e-8);
+  }
+ }
+});
