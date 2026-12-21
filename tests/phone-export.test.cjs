@@ -65,3 +65,34 @@ test("60 FPS is kept if pacing is good; a slower capture saves at 1080p/30",()=>
  const a=phoneClipArgs("capture","5",30,[1080,1920]);
  assert.equal(a[a.indexOf("-vf")+1],"fps=30,scale=1080:1920:flags=bicubic,format=yuv420p");
 });
+
+test("phone conversion retry uses the completed recording after encoder failure", async () => {
+  const {makePhoneClipRecovery}=require("../spicy-glow.js");
+  const recovery=makePhoneClipRecovery();
+  const recording={blob:new Blob(["original"],{type:"video/webm"}),start:1200,end:3400};
+  recovery.keep(recording);
+  await assert.rejects(recovery.convert(async source=>{
+    assert.equal(source,recording);
+    throw Error("encoder download failed");
+  }),/encoder download failed/);
+  assert.equal(recovery.available,true);
+  const mp4=new Blob(["converted"],{type:"video/mp4"});
+  assert.equal(await recovery.convert(async source=>{
+    assert.equal(source,recording);
+    assert.equal(await source.blob.text(),"original");
+    return mp4;
+  }),mp4);
+  assert.equal(recovery.available,false);
+});
+
+test("closing the player discards a completed recording and ignores late conversion", async () => {
+  const {makePhoneClipRecovery}=require("../spicy-glow.js");
+  const recovery=makePhoneClipRecovery();
+  recovery.keep({blob:new Blob(["original"])});
+  let resolve;
+  const inFlight=recovery.convert(()=>new Promise(r=>{resolve=r;}));
+  recovery.clear();
+  resolve(new Blob(["late"]));
+  assert.equal(await inFlight,null);
+  assert.equal(recovery.available,false);
+});
