@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.2
+// VERSION: 1.5.24-preview.3
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -995,14 +995,30 @@
     if(!(cw>0&&ch>0))throw Error("The SpicyGlow view is outside the capture.");
     return [x,y,cw,ch];
   }
-  function clipCleanRegion(region,w,h){
+  function clipCleanRegion(region,w,h,minInset=2){
     // Leave an inset for fractional layout positions and video texture filtering.
     // Fill the integer destination without exposing any pixels outside the stage.
     const [x,y,cw,ch]=region;
-    const inset=Math.min(2,cw/16,ch/16);
+    const inset=Math.min(minInset,cw/16,ch/16);
     const safeW=cw-2*inset,safeH=ch-2*inset,aspect=w/h;
     const sw=Math.min(safeW,safeH*aspect),sh=sw/aspect;
     return [x+(cw-sw)/2,y+(ch-sh)/2,sw,sh];
+  }
+  function clipCadenceInset(sourceWidth,sourceHeight,viewWidth,viewHeight){
+    return Math.ceil(6*Math.max(sourceWidth/viewWidth,sourceHeight/viewHeight))+2;
+  }
+  // Keep a tiny capture-only surface active. It is outside the saved crop.
+  function wakeCaptureFrames(node,signal){
+    if(!node)return ()=>{};
+    let raf=0,phase=0;
+    node.hidden=false;
+    const tick=()=>{
+      if(signal.aborted)return;
+      node.style.backgroundColor=(phase++%2)?"#171a29":"#62687c";
+      raf=requestAnimationFrame(tick);
+    };
+    tick();
+    return ()=>{cancelAnimationFrame(raf);node.hidden=true;};
   }
   function clipMimeOptions(format,Recorder){
     const webm=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"];
@@ -1090,7 +1106,7 @@
     };
   }
 
-  function makeClipRecorder({stage,host,marker,share,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
+  function makeClipRecorder({stage,host,marker,cadenceMarker,share,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
     let controller=null,busy=false;
     const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -1121,7 +1137,7 @@
       busy=true;
       const  cancel=new AbortController(),signal=cancel.signal;
       controller=cancel;
-      let output,video,canvas,rec,raf=0,videoCb=null,started=false,sourceLost=null;
+      let output,video,canvas,rec,raf=0,videoCb=null,started=false,sourceLost=null,stopCadence=()=>{},captureTrack,oldHint;
       let wasPlaying=false,initialPosition=0,preview=false,captured=null,detail="";
       const original=()=>currentTrack()===trackID;
       const check=()=>{
@@ -1134,6 +1150,7 @@
         status("Preparing capture from the connected Spotify window…");
         check();
         const first=input.getVideoTracks()[0];
+        if(freshFrames){captureTrack=first;oldHint=first.contentHint;try{first.contentHint="motion";}catch{}}
         sourceLost=()=>cancel.abort();
         first.addEventListener("ended",sourceLost,{once:true});
         video=document.createElement("video");
@@ -1165,6 +1182,7 @@
         };
         await waitFor(checkMarker,2000,signal,"The shared surface does not match this SpicyGlow view. Choose the Spotify window.");
         marker.hidden=true;
+        if(freshFrames)stopCadence=wakeCaptureFrames(cadenceMarker,signal);
         // Capture pipelines can have a queued frame; allow it to refresh before recording.
         await sleep(200);
         if(playing())await toggle();
@@ -1177,7 +1195,7 @@
         const sourceWidth=video.videoWidth,sourceHeight=video.videoHeight;
         const [w,h,videoBitsPerSecond]=clipSizes[quality];
         canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
-        const clean=clipCleanRegion(origin,w,h);
+        const clean=clipCleanRegion(origin,w,h,freshFrames?clipCadenceInset(sourceWidth,sourceHeight,innerWidth,innerHeight):2);
         const ctx=canvas.getContext("2d",{alpha:false});
         if(!ctx)throw Error("The export canvas is unavailable.");
         ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
@@ -1190,7 +1208,7 @@
         if(typeof explicit?.requestFrame!=="function"){
           explicit?.stop();output=canvas.captureStream(fps);explicit=null;
         }
-        try{output.getVideoTracks()[0].contentHint="detail";}catch{}
+        try{output.getVideoTracks()[0].contentHint=freshFrames?"motion":"detail";}catch{}
         const ranked=freshFrames?mimes:await chooseClipCodec(mimes,w,h,fps,videoBitsPerSecond);
         check();
         for(const mimeType of ranked){
@@ -1254,7 +1272,7 @@
         const captureElapsed=performance.now()-startWall;
         const verifiedFps=Math.round(presented/Math.max(.001,captureElapsed/1000));
         if(freshFrames&&!phoneFramePacing(presented,captureElapsed,maxFreshGap,fps))
-          throw Error("Window shared about "+verifiedFps+" FPS or paused between frames. Try "+(fps===60?"45":"30")+" FPS at 720p and keep Spotify visible. No "+fps+" FPS file was saved.");
+          throw Error("Spotify shared about "+verifiedFps+" FPS or paused between frames. Keep Spotify fullscreen and visible; retry "+fps+" FPS at 720p. No "+fps+" FPS file was saved.");
         if(rec.state!=="inactive")rec.stop();
         let timeout;
         const file=await Promise.race([result,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("The encoder did not finish saving.")),6000);})]).finally(()=>clearTimeout(timeout));
@@ -1265,6 +1283,8 @@
       }catch(err){
         status(err?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable in this Spotify build.":err?.message||"Clip export failed.");
       }finally{
+        stopCadence();
+        if(captureTrack&&oldHint!==undefined)try{captureTrack.contentHint=oldHint;}catch{}
         if(raf)cancelAnimationFrame(raf);
         if(videoCb!==null)video.cancelVideoFrameCallback?.(videoCb);
 
@@ -1850,7 +1870,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -1918,6 +1938,7 @@ button, input, select { font:inherit; color:inherit; accent-color:var(--blue) }
 .clip-range input {width:7em;padding:3px 6px;border:1px solid #8997b372;background:#111827;border-radius:7px}
 .clip-range label {gap:7px}
 .clip-range button {padding:5px 9px}
+.clip-cadence {position:absolute;top:0;left:0;width:6px;height:6px;z-index:21;pointer-events:none;contain:strict}
 .clip-marker {position:absolute;z-index:20;left:12%;top:12%;width:90px;height:30px;pointer-events:none}
 .clip-download[aria-disabled=true] {display:none}
 .clip-download {color:#b5dfff}
@@ -2331,7 +2352,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         </details>
         <footer><button data-do="album">Album</button><button data-do="lyrics">Lyrics</button><button data-do="close">Exit</button></footer>
       </aside>
-      <div class="clip-marker" hidden aria-hidden="true"></div>
+      <div class="clip-marker" hidden aria-hidden="true"></div><div class="clip-cadence" hidden aria-hidden="true"></div>
     </div>`;
 
 
@@ -2477,7 +2498,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       clipURL="";clipBlob=null;clipSave.hidden=true;clipDownload.removeAttribute("href");
     }
     const clipRecorder=makeClipRecorder({
-      stage,host,marker:$(".clip-marker"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
+      stage,host,marker:$(".clip-marker"),cadenceMarker:$(".clip-cadence"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
       toggle:()=>P.togglePlay(),status:text=>{clipStatus.textContent=text;},
       enter:portrait=>{
         settings(false);stopIntro();view("live");
