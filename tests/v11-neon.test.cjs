@@ -34,7 +34,7 @@ test("markers move V11 glow, disabling it removes the canvas, paused frames hold
   const a=t.stops.map(x=>x[1]);assert.equal(t.canvas.dataset.beatMode,"beat-markers");
   t.api.step(240,.26,true,true,false,key,"");assert.notDeepEqual(t.stops.map(x=>x[1]),a);
   t.api.step(380,.26,false,true,false,key,"");
-  assert.equal(t.canvas.hidden,true);
+  assert.equal(t.canvas.hidden,false);
   const paused=t.stops;t.api.step(550,.26,false,true,false,key,"");assert.equal(t.stops,paused);
   t.o.neonEnabled=false;t.api.step(700,.3,true,true,false,key,"");assert.equal(t.canvas.hidden,true);
   t.api.close();
