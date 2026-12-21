@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.1
+// VERSION: 1.5.24-preview.2
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -159,6 +159,21 @@
     if(/\blondon\b/i.test(text))return "City of London";
     if(/\bparis\b/i.test(text))return "Paris city centre";
     return "Illustrative route";
+  }
+  function mapStyles(lines,mode){
+    let count=0;
+    return lines.map(line=>kind(line,mode)==="map"?(count++%2?"classic":"route"):"");
+  }
+  function boxWordBounce(gap, map=false, light=false){
+    const duration=Math.min(light?154:222,Math.max(0,gap*.9));
+    const lift=map?(light?.075:.108):(light?.08:.13);
+    const scale=map?(light?1.012:1.021):(light?1.015:1.032);
+    return {duration,frames:[
+      {translate:"0 0",scale:"1 1",easing:"cubic-bezier(.22,.68,.29,1)"},
+      {translate:"0 -"+lift+"em",scale:scale+" "+(1+(scale-1)*.62),offset:.32,easing:"cubic-bezier(.3,.2,.55,1)"},
+      {translate:"0 .024em",scale:".994 .997",offset:.70,easing:"cubic-bezier(.25,.72,.3,1)"},
+      {translate:"0 0",scale:"1 1"}
+    ]};
   }
   function kind(line, mode) {
     if (!line || line.rest) return "rest";
@@ -1502,8 +1517,8 @@
     surface.dataset.renderer=gpuLive?"webgl":"2d";
     const cache=new Map(), palettes=new Map();
     const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mod=(x,y)=>(x%y+y)%y;
-    let path, stamp=0, w0=0, h0=0, uri="", image="", audio=null, sequence=0, paletteSeq=0;
-    let dead=false, paintNeeded=true, pos=.15, loudGlow=.45, neon=[222,222,228], targetColour=[222,222,228], coverTone=[222,222,228];
+    let path, stamp=0, drawnSec=NaN, w0=0, h0=0, uri="", image="", audio=null, sequence=0, paletteSeq=0;
+    let dead=false, paintNeeded=true, pos=.15, loudGlow=.45, neon=[222,222,228], targetColour=[222,222,228], coverTone=[177,132,255];
     const mixedColour=[0,0,0];
     let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false;
     let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB;
@@ -1548,13 +1563,12 @@
     function harmony(cover) {
       const hi=Math.max(...cover),lo=Math.min(...cover);
       if(hi-lo<25){
-        const light=Math.round(clamp((hi+lo)/2+25,188,237));
-        return {edge:[light,light,light],mist:[light-38,light-38,light-38]};
+        return {edge:[177,132,255],mist:[107,76,183]};
       }
       // Match the dominant artwork hue. Lightness is raised for a visible
-      // glow, while neutrals stay neutral and warm covers stay warm.
+      // glow; artwork without a usable hue gets a visible violet fallback.
       const hue=hues(cover);
-      return {edge:hsl(hue,.91,.64),mist:hsl(hue,.66,.53)};
+      return {edge:hsl(hue,.99,.60),mist:hsl(hue,.75,.54)};
     }
     function pixelsColour(data) {
       const bins=Array.from({length:24},()=>[0,0,0,0,0]);
@@ -1694,7 +1708,7 @@
     }
 
     function draw(now) {
-      const breath=.5+.5*Math.sin(now*.0041), energy=(.40+.69*loudGlow+.055*breath)*opts.glow/76;
+      const breath=.5+.5*Math.sin(now*.0041), energy=(.49+.72*loudGlow+.055*breath)*opts.glow/76;
       if(gpuLive){
         gpu.paint(pos,energy,(neon[0]*.955+11.475)/255,(neon[1]*.955+11.475)/255,(neon[2]*.955+11.475)/255);
         return;
@@ -1718,7 +1732,7 @@
     function refreshTrack(next, art) {
       if (next!==uri) {
         uri=next; audio=null; pos=.15; loudGlow=.45; paintNeeded=true;
-        coverTone=[222,222,228]; image=""; ++paletteSeq;onPalette(null);
+        coverTone=[177,132,255]; image=""; ++paletteSeq;onPalette(null);
         const id=++sequence;
         reportedMode="no-beat-data";
         if (/^spotify:track:[a-z0-9]{22}$/i.test(uri) && typeof S.getAudioData==="function") {
@@ -1800,16 +1814,18 @@
     }
     function step(now,sec,live,allowed,light,next,art) {
       if(dead||(!gpuLive&&!ctx)||!path)return;
-      const show=opts.neonEnabled&&opts.glow>0&&live&&allowed&&!document.hidden&&(gpuLive||typeof ctx.createConicGradient==="function");
+      const show=opts.neonEnabled&&opts.glow>0&&allowed&&!document.hidden&&(gpuLive||typeof ctx.createConicGradient==="function");
       if(surface.hidden!==!show)surface.hidden=!show;
       const sampleArt=(opts.innerReflection||opts.bezelAccent==="art")&&opts.theme!=="mono"?art:"";
       if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
       if(!show){stamp=0;paintNeeded=true;return;}
       if(light!==priorLight){priorLight=light;raster();}
       updateSettings();
+      // Keep the last visible position on pause, not a black preview.
+      if(!live&&!paintNeeded&&sec===drawnSec){stamp=0;return;}
       const interval=bezelInterval(gpuLive,light);
       if(interval!==priorInterval){priorInterval=interval;nextPaint=-Infinity;}
-      if(!paintNeeded&&now+.75<nextPaint)return;
+      if(live&&!paintNeeded&&now+.75<nextPaint)return;
       nextPaint=interval?Math.max(now+interval*.5,nextPaint+interval):now;
       const dt=stamp?Math.max(0,Math.min((now-stamp)/1000,.06)):0;
       stamp=now;
@@ -1824,7 +1840,7 @@
       for(let i=0;i<3;i++)neon[i]+=(targetColour[i]-neon[i])*(dt?1-Math.exp(-dt*5):1);
       const beatMode=b.marker>=0?reportedMode:"free-drift";
       if(surface.dataset.beatMode!==beatMode)surface.dataset.beatMode=beatMode;
-      draw(now);paintNeeded=false;
+      draw(now);drawnSec=sec;paintNeeded=false;
 
     }
     return {resize,step,close(){
@@ -1834,13 +1850,13 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
-  const defaults = { mode: "mixed", glow: 76, shade: 23, offset: 0, timeline: true, lyricWidth:110,
+  const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:110,
     theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true };
   const opts = { ...defaults };
   
@@ -2003,7 +2019,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; letter-spacing:var(--lyric-letter,-.012em); word-spacing:var(--lyric-word,.028em) }
-.current .phrase { font-size:1.24em; font-weight:760; line-height:1.12; overflow-wrap:anywhere }
+.current .phrase { font-size:1.24em; font-weight:820; line-height:1.12; overflow-wrap:anywhere }
 .current.map .phrase { font-size:1.33em }
 .kinetic-word { display:inline-block; max-width:100%; opacity:0; transform-origin:50% 86% }
 .kinetic-word.read { opacity:1 }
@@ -2014,9 +2030,9 @@ input[type=range] { cursor:pointer; min-width:0 }
 .route-base{stroke:#72adeb;opacity:.33}.route-run{stroke:#bbdcff}
 .route-pin{fill:#fc5965;stroke:#ffe7ea;stroke-width:1.6}.route-dot{fill:#effbff}
 .map.prior .lyric-route{opacity:.35}.map.prior :is(.route-dot,.route-run){visibility:hidden}
-.map .pin{opacity:0}
+.map[data-map-style="route"] .pin{opacity:0}
 .map[data-entrance="bubble"]{align-self:flex-start;transform-origin:12% 80%}
-.kinetic-word.hero { color:#e8e0ff; font-weight:880; font-size:1.14em; text-shadow:0 .05em .46em #b48bff55 }
+.kinetic-word.hero { color:#e8e0ff; font-weight:930; font-size:1.14em; text-shadow:0 .05em .46em #b48bff55 }
 .still .kinetic-word { opacity:1; transform:none }
 
 .map { width:76%; max-width:76%; border-radius:1.03em; overflow:hidden; align-self:flex-end;
@@ -2157,7 +2173,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   const check = (key, label) => `<label>${label}<input type="checkbox" data-opt="${key}"></label>`;
 
   // Original vector map, inspired by Manhattan’s street grid. Approximate, not for navigation.
-  const tile = `<div class="tile">
+  const tile = (classic=false) => `<div class="tile">
     <svg viewBox="0 0 600 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <rect width="600" height="120" fill="#101820"/>
       <g transform="rotate(-9 300 60)">
@@ -2172,17 +2188,17 @@ input[type=range] { cursor:pointer; min-width:0 }
         <path d="M212 48q9-4 20-1l16 10 9 1q1 9-10 11l-6-5-11 1-9-8-13-6zM318 64q16-14 35-13 19 0 35 8l-6 14q-14 6-25 9-10 1-24-3-13-3-17-10zM458 48q17 0 19 6-4 9-14 8l-10-5zM112 77q13-7 20-1l5 9-7 3-14-3z" stroke="#3b6070" fill="#163140" stroke-width="1"/>
         <path d="M128 49h26v13h-26zM269 55h19v13h-19zM420 59l19-5 9 15-24 6z" fill="#2e4538" stroke="#415c4d" stroke-width=".6"/>
         <g fill="#98aeaa" font-family="system-ui,sans-serif" font-size="8" font-weight="600" letter-spacing="1">
-          <text x="128" y="32">NORTH QUARTER</text><text x="376" y="113">EAST QUARTER</text>
-          <text x="259" y="92" fill="#b3c8af">LYRIC MAP</text><text x="326" y="72" fill="#9dbcc6" font-size="7" letter-spacing=".65">EAST LAKE</text>
+          <text x="128" y="32">${classic?"UPPER WEST SIDE":"NORTH QUARTER"}</text><text x="376" y="113">${classic?"UPPER EAST SIDE":"EAST QUARTER"}</text>
+          <text x="259" y="92" fill="#b3c8af">${classic?"CENTRAL PARK":"LYRIC MAP"}</text><text x="326" y="72" fill="#9dbcc6" font-size="7" letter-spacing=".65">${classic?"RESERVOIR":"EAST LAKE"}</text>
         </g>
       </g>
       <path transform="rotate(52 565 23)" d="M565 31V15m-4 6 4-6 4 6" fill="none" stroke="#b4c4cd" stroke-width="1.1" opacity=".85"/>
       <text x="565" y="42" text-anchor="middle" fill="#b4c4cd" font-size="7" font-family="system-ui,sans-serif">N</text>
-    <g class="lyric-route">
+    ${classic?"":`<g class="lyric-route">
       <polyline points="${lyricRoute.map(p=>p.join(",")).join(" ")}" class="route-base"/>
       <polyline points="${lyricRoute.map(p=>p.join(",")).join(" ")}" pathLength="1000" stroke-dasharray="1000 1000" stroke-dashoffset="1000" class="route-run"/>
       <circle cx="474" cy="42" r="7" class="route-pin"/><circle cx="112" cy="91" r="4" class="route-dot"/>
-    </g></svg><div class="pin"></div><div class="mapname">${icon("map")} NYC</div></div>`;
+    </g>`}</svg><div class="pin"></div><div class="mapname">${icon("map")} ${classic?"NYC":"LYRIC MAP"}</div></div>`;
 
   const monoCss = `
 .stage[data-theme=mono] {--blue:#62636a;--ice:#eeece5;color:#faf8f1;background:#0c0d10}
@@ -2245,6 +2261,9 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           ${check("neonEnabled","Neon glow")}
+          <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
+          <label class="v11-pair" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
+          <label class="v11-a" hidden>Colour A<input type="color" data-opt="neonA"></label><label class="v11-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
           ${check("timeline","Show timeline")}
         </section>
         <details class="settings-group"><summary>Export a clip</summary>
@@ -2296,9 +2315,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           </details>
           <details class="settings-sub"><summary>Neon colours and speed</summary>
             <label>Neon speed<select data-opt="neon"><option value="normal">Normal</option><option value="strong">Strong</option><option value="ultra">Ultra Strong</option></select></label>
-          <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour (original)</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
-          <label class="v11-pair" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
-          <label class="v11-a" hidden>Colour A<input type="color" data-opt="neonA"></label><label class="v11-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
+
           <label>Neon intensity<input type="range" min="0" max="100" data-opt="glow"></label>
           </details>
           <details class="settings-sub"><summary>Performance and display</summary>
@@ -2602,13 +2619,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
     }
 
-    function makeBox(line, type, prior) {
+    let mapSlotLooks=[];
+    function makeBox(line, type, prior, lineIndex) {
       const box = document.createElement("div");
       box.className = (type === "map" ? "map" : "bubble " + type) + (prior ? " prior" : " current");
       box.dataset.entrance=opts.boxStyle;
       if (type === "map") {
-        box.innerHTML = tile + `<div class="mapbody"><div class="phrase" dir="auto"></div>
-          <div class="place">${icon("move")} ${lyricMapLabel(line.text)}</div></div>`;
+        const classic=mapSlotLooks[lineIndex]==="classic";
+        box.dataset.mapStyle=classic?"classic":"route";
+        box.innerHTML=tile(classic)+`<div class="mapbody"><div class="phrase" dir="auto"></div>
+          <div class="place">${icon("move")} ${classic?"Central Park, New York":lyricMapLabel(line.text)}</div></div>`;
       } else {
         box.innerHTML = `<span class="bubble-skin" aria-hidden="true"><svg class="tail" viewBox="0 0 32 30">
           <path d="M0 2h25c-2 12-1 21 5 27C15 26 4 20 0 2Z"/></svg></span><div class="phrase" dir="auto"></div>
@@ -2628,8 +2648,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           token.className=hero?"kinetic-word hero":"kinetic-word";
           const ink=document.createElement("span");
           ink.className="word-ink";ink.textContent=word.trim();token.append(ink);
-          const normalized=ink.textContent.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
-          kineticNodes.push({token,ink,at,index,repeatKey:normalized,side:index%2===0?1:-1,hero,anim:null,reveal:null});
+          kineticNodes.push({token,ink,at,index,side:index%2===0?1:-1,hero,anim:null,reveal:null});
           shown.append(before,token,after);
         }
         group.append(shown);
@@ -2648,11 +2667,11 @@ input[type=range] { cursor:pointer; min-width:0 }
       cursor = i;
       const available=lines[i+1] && lines[i] ? lines[i+1].at-lines[i].at : Infinity;
       for(const node of kineticNodes){node.anim?.cancel();node.reveal?.cancel();}
-      sceneMotion=null;
+      sceneMotion?.pulse?.cancel();sceneMotion=null;
       kineticNodes = []; kineticSeen=0;
       const frag = document.createDocumentFragment();
       for (const { line,type,index } of rows) {
-        const node = makeBox(line,type,index !== i);
+        const node = makeBox(line,type,index !== i,index);
         node.classList.add("thread-item");
         node.dataset.lyricIndex = String(index);
         frag.append(node);
@@ -2660,8 +2679,8 @@ input[type=range] { cursor:pointer; min-width:0 }
       thread.replaceChildren(frag);
       if (!rows.length) return;
       const box = thread.lastElementChild, { type } = rows.at(-1);
-      sceneMotion={route:box.querySelector(".route-run"),dot:box.querySelector(".route-dot"),pin:box.querySelector(".route-pin"),
-        skin:box.querySelector(".bubble-skin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,pulse:null};
+      sceneMotion={box,map:type==="map",route:box.querySelector(".route-run"),dot:box.querySelector(".route-dot"),
+        pin:box.querySelector(".route-pin")||box.querySelector(".pin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,pulse:null};
       fit();
       if (!animateChange) return;
       const nextRects=new Map([...thread.children].filter(node=>node!==box&&!node.hidden).map(node=>[node,node.getBoundingClientRect()]));
@@ -2712,6 +2731,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           const node=kineticNodes[--kineticSeen];
           node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;node.token.classList.remove("read");
         }
+        if(snap||!moving)scene?.pulse?.cancel();
         if(snap) for(let j=0;j<kineticSeen;j++) {
           const node=kineticNodes[j];node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;
         }
@@ -2720,8 +2740,17 @@ input[type=range] { cursor:pointer; min-width:0 }
           node.token.classList.add("read");
           if(!snap&&moving){
             const nextAt=kineticNodes[node.index+1]?.at??sceneEnd;
-            const duration=kineticDuration(node.hero,Math.max(0,nextAt-node.at));
+            const gap=Math.max(0,nextAt-node.at);
+            const duration=kineticDuration(node.hero,gap);
             const elapsed=Math.max(0,relative-node.at);
+            if(scene?.box){
+              const bounce=boxWordBounce(gap,scene.map,activeLight);
+              if(bounce.duration>=25&&elapsed<bounce.duration){
+                scene.pulse?.cancel();
+                scene.pulse=animate(scene.box,bounce.frames,bounce.duration,"linear");
+                if(scene.pulse)scene.pulse.currentTime=elapsed;
+              }
+            }
             if(duration<75||elapsed>=duration)continue;
             const keyframes=[0,.20,.36,.67,1].map(offset=>{
               const [alpha,x,y,scale,tilt]=kineticPose(offset*kineticDuration(node.hero),node.side,node.hero);
@@ -2735,13 +2764,7 @@ input[type=range] { cursor:pointer; min-width:0 }
               node.reveal=animate(node.ink,reveal.frames,reveal.duration,"linear");
               if(node.reveal)node.reveal.currentTime=elapsed;
             }
-            const repeated=node.repeatKey&&kineticNodes.slice(0,node.index).some(n=>n.repeatKey===node.repeatKey);
-            if(scene?.skin&&boxOptions.includes(opts.boxStyle)&&opts.boxStyle==="bubble"&&!activeLight&&(node.hero||repeated)&&elapsed<Math.min(290,duration)){
-              scene.pulse?.cancel();
-              scene.pulse=animate(scene.skin,[{transform:"scaleX(1)"},{offset:.37,transform:"scaleX(1.028)"},
-                {offset:.72,transform:"scaleX(.995)"},{transform:"scaleX(1)"}],Math.min(290,duration),"cubic-bezier(.19,.7,.26,1)");
-              if(scene.pulse)scene.pulse.currentTime=elapsed;
-            }
+
           }
         }
         return;
@@ -2756,6 +2779,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     function setRows(rows, provider) {
       lines = timeline(rows, total());
       if (!lines.some(l => !l.rest)) lines = [];
+      mapSlotLooks=mapStyles(lines,opts.mode);
       cursor = -2;
       thread.replaceChildren();
       source = lines.length ? provider : "";
@@ -2988,6 +3012,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".seek").hidden = !opts.timeline;
       if (!opts.timeline) dragging = false;
       stage.classList.toggle("still", !motion());
+      if(!key||key==="mode")mapSlotLooks=mapStyles(lines,opts.mode);
       stage.dataset.theme=opts.theme;
       stage.dataset.innerReflection=opts.innerReflection?'on':'off';
       $(".v11-pair").hidden=opts.theme==="mono"||opts.bezelAccent!=="mix";
