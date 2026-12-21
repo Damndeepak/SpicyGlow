@@ -5,7 +5,7 @@ test('identical words have independent cues, a short gap caps release, Hindi sta
  assert.deepEqual(t.words.map(x=>x.at),[100,250]);
  assert.equal(t.end,1000);assert.equal(kineticDuration(false,150),135);
  assert.equal(graphemes('क्षि').length,1);
- assert.equal(kineticPose(66)[2],0);assert.ok(Math.abs(kineticPose(118.8)[2]+.124)<.00001);
+ assert.ok(kineticPose(66)[2]>0);assert.ok(Math.abs(kineticPose(171.6)[2]+.025)<.00001);assert.equal(kineticPose(330)[2],0);
  assert.ok(entrance('map',150).duration<150);
 });
 test('route advances by distance, anchors both ends and has a neutral location fallback',()=>{

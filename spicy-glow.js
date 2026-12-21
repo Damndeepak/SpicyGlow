@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.8
+// VERSION: 1.5.24-preview.9
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -214,16 +214,16 @@
   }
 
   // Each timed occurrence owns its own spring, even when text repeats.
-  const kineticStops=[[0,0,.34,.94,-2.4],[.20,.86,0,1.018,-.7],[.36,1,-.124,1.105,0],[.67,1,.018,.994,0],[1,1,0,1,0]];
+  const kineticStops=[[0,0,.20,.98,0],[.28,.91,.032,1,-.07],[.52,1,-.025,1.013,0],[.78,1,0,1.002,0],[1,1,0,1,0]];
   function kineticDuration(hero=false,gap=Infinity){return Math.min(hero?345:330,Math.max(0,gap*.9));}
   function kineticPose(age,side=1,hero=false,enabled=true) {
     if(!enabled)return [1,0,0,1,0];
     const t=clamp(age/kineticDuration(hero),0,1);
     const j=kineticStops.findIndex(s=>s[0]>=t);
-    if(j<=0)return [0,.055*side,.34,.94,-2.4*side];
+    if(j<=0)return [0,.018*side,.20,.98,0];
     const lo=kineticStops[j-1],hi=kineticStops[j],f=ease((t-lo[0])/(hi[0]-lo[0]));
     const [a,y,k,tilt]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*f);
-    return [a,(1-ease(Math.min(t/.55,1)))*.055*side,y,k,tilt*side];
+    return [a,(1-ease(Math.min(t/.55,1)))*.018*side,y,k,tilt*side];
   }
   // Clip the intact shaped text at measured grapheme edges instead of splitting its DOM.
   function shapedReveal(ink,clusters,duration){
@@ -275,9 +275,42 @@
       Math.abs(c)+Math.abs(s)*w/h+2*Math.abs(-s*dx+c*dy)/h+.0005);
   }
 
+  const songLyricKey=uri=>typeof uri==="string"&&/^spotify:track:[A-Za-z0-9]{22}$/.test(uri)?uri:"";
+  function lyricPrefs(offset,lyricWidth){
+    return {offset:Number.isFinite(offset)?clamp(Math.round(offset),-2500,2500):0,
+      lyricWidth:Number.isFinite(lyricWidth)?clamp(Math.round(lyricWidth),85,135):100};
+  }
+  function lyricSongStore(storage){
+    const key="spicyGlow.lyricSongs.v1";
+    let cached=new Map();
+    try{
+      const saved=JSON.parse(storage.getItem(key)||"[]");
+      if(Array.isArray(saved))for(const row of saved.slice(-500)){
+        if(Array.isArray(row)&&songLyricKey(row[0])&&Number.isFinite(row[1]?.offset)&&Number.isFinite(row[1]?.lyricWidth))
+          cached.set(row[0],lyricPrefs(row[1].offset,row[1].lyricWidth));
+      }
+    }catch{}
+    const write=next=>{
+      try{storage.setItem(key,JSON.stringify([...next]));cached=next;return true;}catch{return false;}
+    };
+    return {
+      get(uri){const value=cached.get(songLyricKey(uri));return value?{...value}:null;},
+      save(uri,prefs){
+        const id=songLyricKey(uri);if(!id)return false;
+        const next=new Map(cached);next.delete(id);next.set(id,lyricPrefs(prefs.offset,prefs.lyricWidth));
+        if(next.size>500)next.delete(next.keys().next().value);
+        return write(next);
+      },
+      clear(uri){
+        const id=songLyricKey(uri);if(!id)return false;
+        if(!cached.has(id))return true;
+        const next=new Map(cached);next.delete(id);return write(next);
+      }
+    };
+  }
   function lyricWidths(value) {
-    const pct=clamp(Number.isFinite(value)?value:110,85,135), delta=(pct-100)/100;
-    return {pct, letter:-.03+.18*delta, word:.28*delta, room:delta*19};
+    const pct=clamp(Number.isFinite(value)?value:100,85,135), delta=(pct-100)/100;
+    return {pct, letter:-.021+.045*delta, word:.055*delta, room:delta*14};
   }
   const boxOptions=["bubble","slide","glass","pop"];
   const neonPresets={aurora:["#7b5cff","#36e6cf"], candy:["#ff53bf","#52cdff"], sunset:["#ff4d73","#ffb057"]};
@@ -1610,7 +1643,7 @@
     else if(d<w+h){x=w-inset;y=d-w;angle=90;corner=Math.min(y,h-y);}
     else if(d<2*w+h){x=2*w+h-d;y=h-inset;angle=0;corner=Math.min(x,w-x);}
     else{x=inset;y=perimeter-d;angle=90;corner=Math.min(y,h-y);}
-    return {x,y,angle,alpha:clamp((corner+37)/87,0,1)};
+    return {x,y,angle,alpha:clamp(corner/72,0,1)};
   }
 
   // V11's edge renderer, isolated from its old fullscreen hooks and other effects.
@@ -1636,21 +1669,22 @@
         if(node.dataset.heatQuality!==quality)node.dataset.heatQuality=quality;
       }
     }
-    function moveLens(node,x,y,angle,alpha,phase){
+    function moveLens(node,x,y,angle,alpha){
       if(!node||node.hidden)return;
       node.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%) rotate("+angle.toFixed(1)+"deg)";
       node.style.opacity=alpha.toFixed(2);
-      node.style.setProperty("--heat-wave",phase.toFixed(1)+"%");
     }
-    function paintHaze(now,show,force,light=false,art=false){
+    function paintHaze(now,show,force,light=false,art=false,sec=0){
       showLens(haze,show,light);
       showLens(artHaze,show&&art,light);
       if(!show){lastHaze=-Infinity;return;}
       if(!force&&now-lastHaze<(light?46:28))return;
       lastHaze=now;
-      const {x,y,angle,alpha}=heatEdgePose(pos,w0,h0), wave=pos*Math.PI*2;
-      moveLens(haze,x,y,angle,alpha*(.73+.26*loudGlow),50+31*Math.sin(wave*3));
-      if(art)moveLens(artHaze,w0*(.57+.21*Math.cos(wave)),h0*(.52+.245*Math.sin(wave)),-17+12*Math.sin(wave*2),.84+.13*loudGlow,50+34*Math.cos(wave*3));
+      const lap=.15+sec*edgeSweepRate(opts.neon), {x,y,angle,alpha}=heatEdgePose(lap,w0,h0);
+      if(haze&&!haze.hidden)haze.style.setProperty("--heat-colour","rgb("+neon.map(v=>Math.round(v)).join(",")+")");
+      moveLens(haze,x,y,angle,alpha*.82);
+      const drift=sec*Math.PI*2/23;
+      if(art)moveLens(artHaze,w0*(.54+.13*Math.sin(drift)),h0*(.51+.17*Math.cos(drift)),-8,.82);
     }
     const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
     function phaseTravel(f, energy=.5) {
@@ -1971,7 +2005,7 @@
       for(let i=0;i<3;i++)neon[i]+=(targetColour[i]-neon[i])*(dt?1-Math.exp(-dt*5):1);
       const beatMode=b.marker>=0?reportedMode:"free-drift";
       if(surface.dataset.beatMode!==beatMode)surface.dataset.beatMode=beatMode;
-      draw(now);if(haze||artHaze)paintHaze(now,opts.heatShimmer,paintNeeded,light,!!art);drawnSec=sec;paintNeeded=false;
+      draw(now);if(haze||artHaze)paintHaze(now,opts.heatShimmer,paintNeeded,light,!!art,sec);drawnSec=sec;paintNeeded=false;
 
     }
     return {resize,step,close(){
@@ -1981,13 +2015,13 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
-  const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:110,
+  const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:100,
     theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
   const opts = { ...defaults };
   
@@ -2007,6 +2041,8 @@
     opts.canvasFramingV3=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
+  Object.assign(opts,lyricPrefs(opts.offset,opts.lyricWidth));
+  const songLyrics=lyricSongStore({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
   if(!["original","mono"].includes(opts.theme))opts.theme="original";
   if(!boxOptions.includes(opts.boxStyle))opts.boxStyle="bubble";
   if(!renderModes.includes(opts.renderMode))opts.renderMode="auto";
@@ -2134,26 +2170,23 @@ input[type=range] { cursor:pointer; min-width:0 }
      linear-gradient(to top,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to right,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to left,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px);}
-/* Feathered local lenses: the screenshot/export and lyrics stay sharp. */
-.heat-shimmer {position:absolute;top:0;left:0;width:clamp(185px,32vw,420px);height:84px;z-index:2;pointer-events:none;
-  border-radius:50%;mask-image:radial-gradient(ellipse at center,#000 0%,#000 33%,#0009 54%,transparent 73%);
-  backdrop-filter:blur(1.15px) contrast(1.10);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-12%25%22%20y%3D%22-30%25%22%20width%3D%22124%25%22%20height%3D%22160%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.019%20.062%22%20numOctaves%3D%222%22%20seed%3D%224%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%2243%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(1.15px) contrast(1.10);
-  opacity:0}
-.heat-shimmer::after{content:"";position:absolute;inset:0;border-radius:inherit;
-  background:repeating-radial-gradient(ellipse at var(--heat-wave,50%) 118%,#e4efff00 0 15px,#e4efff22 17px 19px,#0000 23px 30px,#0003 32px 34px,#0000 38px 44px);
-  opacity:.70}
-.heat-art{width:clamp(145px,26vw,345px);height:clamp(96px,19vh,182px);
-  backdrop-filter:blur(1.1px) contrast(1.12);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-12%25%22%20y%3D%22-30%25%22%20width%3D%22124%25%22%20height%3D%22160%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.023%20.046%22%20numOctaves%3D%222%22%20seed%3D%2211%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%2249%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(1.1px) contrast(1.12)}
+/* Feathered light and softness only. No painted waves, dark lines, or global blur. */
+.heat-shimmer {position:absolute;top:0;left:0;width:clamp(150px,25vw,350px);height:78px;z-index:2;pointer-events:none;
+  opacity:0;border-radius:50%;mask-image:radial-gradient(ellipse,#000 0%,#000b 25%,transparent 72%);
+  -webkit-backdrop-filter:blur(1.75px);backdrop-filter:blur(1.75px)}
+.heat-edge {background:radial-gradient(ellipse at center,color-mix(in srgb,var(--heat-colour,#8ebaff) 19%,transparent),transparent 68%);}
+.heat-art{width:clamp(230px,46vw,690px);height:clamp(150px,41vh,355px);
+  -webkit-backdrop-filter:blur(2.1px);backdrop-filter:blur(2.1px);}
 .stage:not(.live) .heat-art{display:none}
-.heat-shimmer[data-heat-quality="light"]{width:clamp(135px,22vw,278px);height:66px;backdrop-filter:blur(1.3px) contrast(1.11)}
-.heat-art[data-heat-quality="light"]{width:clamp(130px,18vw,228px);height:100px}
+.heat-edge[data-heat-quality="light"]{backdrop-filter:none}
+.heat-art[data-heat-quality="light"]{width:clamp(185px,34vw,425px);height:clamp(120px,28vh,220px);backdrop-filter:blur(1.35px)}
 .conversation{z-index:4}
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
-.conversation { position:absolute; left:50%; top:48%; transform:translate(-50%,-50%); width:min(calc(64vw + var(--lyric-room,0vw)),calc(103vh + var(--lyric-room,0vw)));
-  display:flex; flex-direction:column; gap:calc(2.3 * var(--v)); font-size:clamp(17px,min(2.87vw,4.59vh),100px);
-  line-height:1.12; letter-spacing:-.03em; font-weight:480;
+.conversation { position:absolute; left:50%; top:48%; transform:translate(-50%,-50%); width:min(calc(57vw + var(--lyric-room,0vw)),calc(92vh + var(--lyric-room,0vw)));
+  display:flex; flex-direction:column; gap:calc(2.3 * var(--v)); font-size:clamp(17px,min(2.81vw,4.35vh),84px);
+  line-height:1.17; letter-spacing:-.025em; font-weight:510;
 }
 .bubble { position:relative; max-width:65.8%; padding:.53em .8em; border-radius:1.19em;
   overflow-wrap:anywhere; color:white; text-align:start;
@@ -2165,7 +2198,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .out .tail { color:color-mix(in srgb,var(--blue) 68%,#004cff) }
 .in .tail { right:auto; left:.26em; transform:scaleX(-1); color:#24252c }
 .phrase { position:relative; z-index:1; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; letter-spacing:var(--lyric-letter,-.012em); word-spacing:var(--lyric-word,.028em) }
-.current .phrase { font-size:1.24em; font-weight:820; line-height:1.12; overflow-wrap:anywhere }
+.current .phrase { font-size:1.24em; font-weight:810; line-height:1.15; overflow-wrap:anywhere }
 .current.map .phrase { font-size:1.33em }
 .kinetic-word { display:inline-block; max-width:100%; opacity:0; transform-origin:50% 86% }
 .kinetic-word.read { opacity:1 }
@@ -2267,7 +2300,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .pause .pin:before,.pause .pin:after { animation-play-state:paused }
 .still *, .still *:before,.still *:after { transition:none!important; animation:none!important }
 @media(max-aspect-ratio: 5/4) {
-  .conversation { width:min(86vw,calc(78vw + var(--lyric-room,0vw))); font-size:clamp(16px,3.7vw,48px) }
+  .conversation { width:min(84vw,calc(74vw + var(--lyric-room,0vw))); font-size:clamp(16px,3.7vw,48px) }
   .rail { left:1.45vw; gap:3px }
   .volume { width:25px }
   .clock { top:12% }
@@ -2276,7 +2309,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   .day { font-size:min(3.7vw,2.6vh) }
 }
 @media(max-aspect-ratio: 9/10), (max-width:600px) {
-  .conversation { width:min(94vw,calc(88vw + var(--lyric-room,0vw))); font-size:clamp(16px,5vw,36px); gap:2vh }
+  .conversation { width:min(92vw,calc(84vw + var(--lyric-room,0vw))); font-size:clamp(16px,5vw,36px); gap:2vh }
   .bubble { max-width:83% }
   .map { width:85%; max-width:85% }
   .rail { left:50%; top:auto; bottom:13%; transform:translateX(-50%); gap:9px }
@@ -2420,8 +2453,8 @@ input[type=range] { cursor:pointer; min-width:0 }
             <small class="clip-folder-name">Save to: default Downloads</small>
             <footer><button type="button" class="clip-folder">Set up Downloads (once)</button></footer>
             <small class="clip-folder-help">Choose Downloads once. Every finished clip saves there automatically.</small>
-            <footer><button type="button" class="clip-connect">Allow window capture</button><button type="button" class="clip-disconnect" hidden>Disconnect</button></footer>
-            <small class="clip-sharing" role="status">Window not connected. Choose the Spotify window when asked.</small>
+            <footer><button type="button" class="clip-disconnect" hidden>Stop window sharing</button></footer>
+            <small class="clip-sharing" role="status">First capture: choose the Spotify window once.</small>
             <label>Start <input class="clip-start" aria-label="Clip start" value="0:00" inputmode="decimal"><button type="button" class="clip-mark-in">Use now</button></label>
             <label>End <input class="clip-end" aria-label="Clip end" value="0:12" inputmode="decimal"><button type="button" class="clip-mark-out">Use now</button></label>
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
@@ -2443,7 +2476,12 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>Box style<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
             <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
-          <label>Lyric timing <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
+            <label>Lyric timing <output class="sync-value"></output><input aria-label="Lyric timing" type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
+            <small>Drag to preview. Positive makes lyrics appear earlier.</small>
+            <footer><button type="button" data-do="save-song-lyrics">Save for this song</button>
+              <button type="button" data-do="default-lyrics">Set as default</button>
+              <button type="button" data-do="clear-song-lyrics" hidden>Use default for this song</button></footer>
+            <small class="song-lyrics-status" role="status"></small>
             <fieldset>${check("lrclib","Try LRCLIB if missing")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
@@ -2471,7 +2509,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           <details class="settings-sub"><summary>Performance and display</summary>
             <label>Performance<select data-opt="renderMode"><option value="auto">Auto</option><option value="full">Full</option><option value="light">Light</option></select></label>
           <small class="render-mode-note"></small>
-          ${check("intro","Cover intro")}${check("coverMotion","Cover depth motion")}${check("innerReflection","Soft artwork reflections")}${check("reduce","Reduce motion")}
+          ${check("intro","Cover fade-in")}${check("coverMotion","Cover depth motion")}${check("innerReflection","Soft artwork reflections")}${check("reduce","Reduce motion")}
             ${check("clock","Time and date")}${check("rail","Side controls")}
           </details>
           <footer class="settings-reset"><button type="button" data-do="reset-prompt">Reset settings…</button></footer>
@@ -2590,17 +2628,16 @@ input[type=range] { cursor:pointer; min-width:0 }
     };
     updateFolder();
     folderSettings.get().then(handle=>{if(!folderGeneration&&handle){saveFolder=handle;updateFolder();}}).catch(()=>{});
+    const clipGo=$(".clip-go");
+    function labelCapture(){
+      clipGo.textContent=clipShare.live()&&document.fullscreenElement!==host?"Fullscreen & capture":"Capture Clip";
+    }
     const clipShare=makeClipShare(options=>navigator.mediaDevices.getDisplayMedia(options),state=>{
-      $(".clip-connect").disabled=state!=="off";
-      $(".clip-disconnect").hidden=state==="off";
-      $(".clip-sharing").textContent=({off:"Window not connected.",connecting:"Choose the Spotify window in the share picker.",connected:"Spotify window connected. Disconnect to stop sharing."})[state];
+      $(".clip-disconnect").hidden=state!=="connected";
+      $(".clip-sharing").textContent=({off:"First capture: choose the Spotify window once.",connecting:"Choose the Spotify window in the share picker.",connected:"Spotify window connected. Reused while SpicyGlow is open."})[state];
+      labelCapture();
     });
-    listen($(".clip-connect"),"click",()=>{
-      if(typeof navigator.mediaDevices?.getDisplayMedia!=="function"){clipStatus.textContent="This Spotify build does not offer window sharing.";return;}
-      clipShare.connect().then(()=>{
-        clipStatus.textContent=document.fullscreenElement===host?"Connected. Set your range and select Capture Clip.":"Connected. Press F for fullscreen and return to Clip Export.";
-      }).catch(error=>{clipStatus.textContent=error?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable.":error.message;});
-    });
+    listen(document,"fullscreenchange",labelCapture);
     listen($(".clip-disconnect"),"click",()=>{clipRecorder.abort();clipShare.disconnect();clipStatus.textContent="Window sharing stopped.";});
     const chooseClipFolder=async()=>{
       if(typeof window.showDirectoryPicker!=="function"){
@@ -2701,15 +2738,44 @@ input[type=range] { cursor:pointer; min-width:0 }
     function clipMark(input){const t=msNow();$(input).value=format(t)+"."+String(Math.round(t)%1000).padStart(3,"0");}
     listen($(".clip-mark-in"),"click",()=>clipMark(".clip-start"));
     listen($(".clip-mark-out"),"click",()=>clipMark(".clip-end"));
-    listen($(".clip-go"),"click",()=>{
-      if(clipRecorder.busy)return;
-      const quality=$(".clip-size").value;
+    listen(clipGo,"click",async()=>{
+      if(clipRecorder.busy||clipGo.disabled)return;
+      const quality=$(".clip-size").value, initialTrack=currentID();
+      let capture;
       try{
+        if(!initialTrack)throw Error("Play a Spotify song first.");
         const [start,end]=clipBounds(clipTime($(".clip-start").value),clipTime($(".clip-end").value),total(),quality);
-        clipRecorder.save({start,end,quality,fps:clipFPS(Number($(".clip-fps").value)),format:$(".clip-format").value,title:P.data?.item?.metadata?.title});
-      }catch(error){clipStatus.textContent=error.message;}
+        capture={start,end,quality,fps:clipFPS(Number($(".clip-fps").value)),format:$(".clip-format").value,title:P.data?.item?.metadata?.title};
+      }catch(error){clipStatus.textContent=error.message;return;}
+      clipGo.disabled=true;
+      try{
+        if(!clipShare.live()){
+          if(typeof navigator.mediaDevices?.getDisplayMedia!=="function")throw Error("This Spotify build does not offer window sharing.");
+          await clipShare.connect();
+          if(!active)return;
+          if(document.fullscreenElement!==host){
+            clipStatus.textContent="Spotify is connected. Click Fullscreen & capture to start. No need to share again.";
+            return;
+          }
+        }else if(document.fullscreenElement!==host&&!(await enterFullscreen())){
+          clipStatus.textContent="Fullscreen could not open. Maximize Spotify and try Fullscreen & capture again.";
+          return;
+        }
+        if(!active)return;
+        if(currentID()!==initialTrack)throw Error("Song changed. Set a range for the new song.");
+        await clipRecorder.save(capture);
+      }catch(error){if(active)clipStatus.textContent=error?.name==="NotAllowedError"?"Window sharing was cancelled or unavailable.":error.message;}
+      finally{if(active){clipGo.disabled=false;labelCapture();}}
     });
     let active = true, mode = "", track = "";
+    let lyricDraft=null, effectiveLyricOffset=opts.offset;
+    const activeLyricPrefs=()=>lyricDraft??songLyrics.get(track)??lyricPrefs(opts.offset,opts.lyricWidth);
+    function updateLyricTools(message){
+      const trackSupported=!!songLyricKey(track), saved=!!songLyrics.get(track);
+      $('[data-do="save-song-lyrics"]').disabled=!trackSupported;
+      $('[data-do="clear-song-lyrics"]').hidden=!saved;
+      $(".song-lyrics-status").textContent=message||(lyricDraft?"Unsaved preview for this song.":saved?"Custom timing and width saved for this song.":trackSupported?"Using default timing and width.":"Play a Spotify song to save its settings.");
+    }
     let serial = 0, lookup, lines = [];
     let cursor = -2, kineticNodes = [], kineticSeen = 0, sceneMotion=null, lastMs = -1, lastFrame = -Infinity, lastPoll = -Infinity;
     let lastClock = "", lastPlaying, lastMute, frame, idleFrame, playhead = 0, delay1, delay2, idle;
@@ -2859,7 +2925,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 
     function renderLyrics(pos) {
       if (mode !== "live" || !lines.length) return;
-      const time = pos + opts.offset, i = indexAt(lines, time), line = lines[i];
+      const time = pos + effectiveLyricOffset, i = indexAt(lines, time), line = lines[i];
       const jump = cursor === -2 || time < lastMs - 80 || Math.abs(time - lastMs) > 550;
       lastMs = time;
       if (cursor !== i) changeLine(i, jump);
@@ -3014,7 +3080,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         imgs.forEach(img => {
           img.src = artUrl;
           img.hidden = false;
-          if (mode === "live" && img.classList.contains("art")) animate(img,[{opacity:0},{opacity:1}],360);
+          if (opts.intro && mode === "live" && img.classList.contains("art")) animate(img,[{opacity:0},{opacity:1}],360);
         });
       };
       probe.onerror = () => { if (version === artSerial) artUrl = ""; };
@@ -3034,12 +3100,12 @@ input[type=range] { cursor:pointer; min-width:0 }
       lookup = new AbortController();
       const token = ++serial;
       const id = uri.match(/^spotify:track:([A-Za-z0-9]{22})$/)?.[1];
-      if (different) {
-      }
+      if (different) lyricDraft=null;
       for (const a of all(".title")) a.textContent = meta.title || item?.name || "SpicyGlow";
       for (const a of all(".artist")) a.textContent = meta.artist_name || meta.album_artist_name || "";
       cover(meta);
       setRows([], "Finding synced lyrics…");
+      if(different)apply("songLyrics");
       onlineLyrics(id, meta, token, lookup.signal);
     }
 
@@ -3150,7 +3216,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       scheduleFrame();
     }
     function save() {
-      try { localStorage.setItem(KEY, JSON.stringify(opts)); } catch {}
+      try { localStorage.setItem(KEY, JSON.stringify(opts)); return true; } catch { return false; }
     }
     function apply(key) {
       if(!key||["artSource","canvasFrame","canvasZoom","canvasX","canvasY"].includes(key)){
@@ -3164,8 +3230,10 @@ input[type=range] { cursor:pointer; min-width:0 }
         $(".m8-settings").hidden=opts.artSource==="photo";
         for(const detail of all(".canvas-frame-detail"))detail.hidden=opts.artSource==="photo"||frame.mode==="fit"||frame.mode==="full"||frame.mode==="top";
       }
+      const lyric=activeLyricPrefs();
+      effectiveLyricOffset=lyric.offset;
       for (const el of all("[data-opt]")) {
-        const val = opts[el.dataset.opt];
+        const opt=el.dataset.opt, val=Object.hasOwn(lyric,opt)?lyric[opt]:opts[opt];
         if (el.type === "checkbox") el.checked = val;
         else if(el.dataset.opt!==key||el.value!==String(val))el.value=val;
       }
@@ -3181,15 +3249,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".v11-a").hidden=opts.theme==="mono"||!(opts.bezelAccent==="custom"||opts.bezelAccent==="mix"&&opts.neonPair==="custom");
       $(".v11-b").hidden=opts.theme==="mono"||!(opts.bezelAccent==="mix"&&opts.neonPair==="custom");
       stage.style.setProperty("--shade", clamp(opts.shade,0,85) / 100);
-      $(".sync-value").textContent = (opts.offset > 0 ? "+" : "") + opts.offset + " ms";
-      if(!key||key==="lyricWidth") {
-        const w=lyricWidths(opts.lyricWidth);
+      $(".sync-value").textContent = (lyric.offset > 0 ? "+" : "") + lyric.offset + " ms";
+      if(!key||["lyricWidth","songLyrics"].includes(key)) {
+        const w=lyricWidths(lyric.lyricWidth);
         stage.style.setProperty("--lyric-letter",w.letter.toFixed(4)+"em");
         stage.style.setProperty("--lyric-word",w.word.toFixed(4)+"em");
         stage.style.setProperty("--lyric-room",w.room.toFixed(2)+"vw");
         $(".width-value").textContent=w.pct+"%";
         if(key)fit();
       }
+      updateLyricTools();
       $(".dock [data-do=clock]").setAttribute("aria-pressed", String(opts.clock));
       if (!key || key === "clock") resize();
       if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
@@ -3197,7 +3266,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(key)resetSampling();
         setPerformance(opts.renderMode==="light"||opts.renderMode==="auto"&&budget.light);
       }
-      if (!key || ["mode","offset","reduce","lyricMotion"].includes(key)) {
+      if (!key || ["mode","offset","songLyrics","reduce","lyricMotion"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
       }
@@ -3244,9 +3313,14 @@ input[type=range] { cursor:pointer; min-width:0 }
       stage.focus({ preventScroll:true });
       wake();
     }
+    async function enterFullscreen(){
+      if (document.fullscreenElement===host)return true;
+      if (typeof host.requestFullscreen!=="function")return false;
+      try{await host.requestFullscreen();return document.fullscreenElement===host;}catch{return false;}
+    }
     function fullscreen() {
-      if (document.fullscreenElement === host) document.exitFullscreen?.().catch(() => {});
-      else host.requestFullscreen?.().catch(() => S.showNotification?.("Use Spotify’s fullscreen control if fullscreen is unavailable."));
+      if (document.fullscreenElement===host) return document.exitFullscreen?.().catch(() => {});
+      return enterFullscreen().then(ok=>{if(!ok)S.showNotification?.("Fullscreen is unavailable in this Spotify window.");});
     }
     function seek(ms) {
       if (!total()) return;
@@ -3265,12 +3339,29 @@ input[type=range] { cursor:pointer; min-width:0 }
       map:() => { opts.mode = "map"; apply("mode"); save(); view("live"); },
       import:() => { pendingFileTrack = track; $(".file").click(); },
       reload:() => syncTrack(true),
+      "save-song-lyrics":()=>{
+        if(currentID()!==track){syncTrack();updateLyricTools("Song changed. Adjust the new song first.");return;}
+        if(!songLyrics.save(track,activeLyricPrefs())){updateLyricTools("Could not save these settings on this PC.");return;}
+        lyricDraft=null;apply("songLyrics");updateLyricTools("Saved timing and width for this song.");
+      },
+      "clear-song-lyrics":()=>{
+        if(currentID()!==track){syncTrack();return;}
+        if(!songLyrics.clear(track)){updateLyricTools("Could not remove the saved settings.");return;}
+        lyricDraft=null;apply("songLyrics");
+      },
+      "default-lyrics":()=>{
+        if(currentID()!==track){syncTrack();return;}
+        const old=lyricPrefs(opts.offset,opts.lyricWidth);
+        Object.assign(opts,activeLyricPrefs());
+        if(!save()){Object.assign(opts,old);updateLyricTools("Could not save the default settings.");return;}
+        lyricDraft=null;apply("songLyrics");updateLyricTools(songLyrics.get(track)?"Default saved. This song keeps its own settings.":"Saved as the default for songs without custom settings.");
+      },
       "reset-prompt":() => { $(".settings-reset-confirm").hidden = false; },
       "reset-cancel":() => { $(".settings-reset-confirm").hidden = true; },
       reset:() => {
         $(".settings-reset-confirm").hidden = true;
         const retry = opts.lrclib && source !== "Local LRC";
-        Object.assign(opts,defaults); apply(); save(); if (retry) syncTrack(true);
+        lyricDraft=null; Object.assign(opts,defaults); apply(); save(); if (retry) syncTrack(true);
       }
     };
     listen(stage,"pointermove",wake);
@@ -3295,7 +3386,12 @@ input[type=range] { cursor:pointer; min-width:0 }
     });
     listen(stage,"input",e => {
       const el = e.target, key = el.dataset.opt;
-      if (key && Object.hasOwn(defaults,key)) {
+      if (key==="offset"||key==="lyricWidth") {
+        if(currentID()!==track){syncTrack();return;}
+        lyricDraft={...activeLyricPrefs(),[key]:Number(el.value)};
+        lyricDraft=lyricPrefs(lyricDraft.offset,lyricDraft.lyricWidth);
+        apply(key);
+      } else if (key && Object.hasOwn(defaults,key)) {
         opts[key] = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
         apply(key); save();
       } else if (el === $(".volume input")) {
@@ -3357,13 +3453,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
 
     apply(); syncTrack(true); status();
-    if (motion() && opts.intro) {
-      view("mini");
-      delay1 = setTimeout(() => view("wide"),400);
-      delay2 = setTimeout(() => view("live"),3340);
-    } else view("live");
+    view("live");
     wake(); tick(performance.now());
-    return { close };
+    return { close, enterFullscreen };
   }
 
   let instance = null;
@@ -3372,7 +3464,10 @@ input[type=range] { cursor:pointer; min-width:0 }
     if (!S?.Player?.getProgress || !document.body) return setTimeout(start, 400);
     const toggle = () => {
       if (instance) instance.close();
-      else instance = mount(S);
+      else {
+        instance = mount(S);
+        if(navigator.userActivation?.isActive!==false)void instance.enterFullscreen();
+      }
     };
     window.addEventListener("keydown", e => {
       if (e.ctrlKey && e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyL") {

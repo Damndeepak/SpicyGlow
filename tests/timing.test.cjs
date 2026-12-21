@@ -155,7 +155,7 @@ test("lyric width grows with its saved value and clamps at both ends", () => {
   const {lyricWidths}=require("../spicy-glow.js");
   assert.deepEqual(lyricWidths(42),lyricWidths(85));
   assert.deepEqual(lyricWidths(160),lyricWidths(135));
-  assert.deepEqual(lyricWidths(NaN),lyricWidths(110));
+  assert.deepEqual(lyricWidths(NaN),lyricWidths(100));
   assert.ok(lyricWidths(110).letter>lyricWidths(100).letter);
   assert.ok(lyricWidths(130).room>lyricWidths(110).room);
 });
