@@ -132,7 +132,18 @@ test("quick bubble entrance has bounded squash, overshoot and final rest", () =>
   assert.equal(out.duration,500);
   assert.equal(map.duration,600);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.11,1\.045\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.043,1\.021\)/);
+  assert.match(map.frames[1].transform,/scale\(1\.024,1\.018\)/);
+  assert.equal(out.frames.length,3);
+  assert.equal(map.frames.length,3);
+  const {boxWordBounce}=require("../spicy-glow.js");
+  for(const isMap of [false,true])for(const light of [false,true]){
+    const {frames}=boxWordBounce(300,isMap,light);
+    assert.equal(frames.length,3);
+    assert.equal(frames[0].scale,"1 1");
+    assert.equal(frames[2].scale,"1 1");
+    assert.ok(parseFloat(frames[1].scale)>1&&parseFloat(frames[1].scale)<=1.012);
+  }
   assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
   assert.ok(entrance("out",120).duration<120);
   assert.equal(bubbleLead(100),10);
