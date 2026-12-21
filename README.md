@@ -6,6 +6,12 @@ A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spice
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
+## Try one song and tell me what you'd change
+
+Play one track in SpicyGlow, then [share what worked and what you'd change](https://github.com/Damndeepak/SpicyGlow/issues/28). Feedback on lyric timing, readability, cover-art motion, and performance on lower-end PCs is especially useful. If you build Spicetify extensions, a quick code review or UI suggestion is welcome too.
+
+If you’d use it again, consider clicking **Star** on [GitHub](https://github.com/Damndeepak/SpicyGlow). No star needed to leave feedback.
+
 ## Settings
 
 Quick settings contains Theme, Lyrics, Neon glow and Show timeline. Open **Export a clip** for the time range and size; frame rate, format and save folder are inside **Export options**. **Advanced settings** groups artwork, neon, lyric timing and performance controls. Existing preferences are preserved.
