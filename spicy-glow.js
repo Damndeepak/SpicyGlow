@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.5
+// VERSION: 1.5.24-preview.6
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -1114,8 +1114,63 @@
     };
   }
 
-  function makeClipRecorder({stage,host,marker,cadenceMarker,share,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone}){
-    let controller=null,busy=false;
+  function makePhoneClipRecovery(){
+    let pending=null;
+    return {
+      keep:record=>{pending=record;},
+      clear:()=>{pending=null;},
+      get available(){return pending!==null;},
+      async convert(encode){
+        const record=pending;
+        if(!record)return null;
+        const result=await encode(record);
+        if(pending!==record)return null;
+        pending=null;
+        return result;
+      }
+    };
+  }
+
+  function makeClipRecorder({stage,host,marker,cadenceMarker,share,windowID,currentTrack,progress,playing,seek,toggle,enter,leave,status,onDone,showRetry}){
+    let controller=null,busy=false,disposed=false;
+    const recovery=makePhoneClipRecovery();
+    async function finishPhoneClip(signal){
+      showRetry(false);
+      try{
+        const result=await recovery.convert(async ({blob,start,end,quality,delivery:requested,requestedFps,sourceRegion,detail,title})=>{
+          let delivery=requested;
+          status("Making a phone-friendly MP4 on this PC… First use downloads the encoder.");
+          const encode=target=>encodePhoneClip(blob,signal,end-start,target.fps,
+            target.quality===quality?undefined:clipSizes[target.quality].slice(0,2));
+          let encoded=await encode(delivery);
+          if(encoded.pacing){
+            delivery={...safePhoneDelivery(quality),fallback:true};
+            status("Converting the same recording to 1080p / 30 FPS…");
+            encoded=await encode(delivery);
+          }
+          if(signal.aborted)throw Error("MP4 conversion cancelled.");
+          if(!encoded.blob?.size)throw Error("Phone MP4 could not be encoded.");
+          detail+=" Phone MP4 · H.264 · "+delivery.fps+" FPS.";
+          if(delivery.fallback)detail+=" Exported at 1080p / 30 FPS because the window did not sustain "+requestedFps+" FPS.";
+          if(delivery.warning||encoded.uneven)detail+=" Frame timing was uneven; there may be brief stutter.";
+          return [encoded.blob,start,end,delivery.quality,delivery.fps,clipSourceLabel(sourceRegion,...clipSizes[delivery.quality].slice(0,2))+detail,title];
+        });
+        if(result&&!disposed)await onDone(...result);
+      }catch(error){
+        if(disposed)return;
+        if(recovery.available){
+          showRetry(true);
+          status((error?.message||"Phone MP4 conversion failed.")+" Recording kept for this session. Click Retry MP4; no need to record again.");
+        }else status("MP4 encoded, but saving could not finish. No save was confirmed.");
+      }
+    }
+    async function retry(){
+      if(busy||disposed||!recovery.available)return;
+      busy=true;
+      controller=new AbortController();
+      try{await finishPhoneClip(controller.signal);}
+      finally{busy=false;controller=null;}
+    }
     const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     async function waitFor(check,ms,signal,message){
@@ -1143,6 +1198,7 @@
       if(!mimes.length){status("That recording format is not supported here. Try Auto or WebM.");return;}
       const trackID=windowID();
       if(!trackID){status("Play a Spotify song first.");return;}
+      recovery.clear();showRetry(false);
       busy=true;
       const  cancel=new AbortController(),signal=cancel.signal;
       controller=cancel;
@@ -1315,32 +1371,20 @@
         }
       }
       try{
-        if(!captured)return;
+        if(!captured||disposed)return;
         if(signal.aborted)throw Error("Clip cancelled.");
         if(phone){
-          status("Making a phone-friendly MP4 on this PC… First use downloads the encoder.");
-          const encode=target=>encodePhoneClip(captured,signal,end-start,target.fps,
-            target.quality===quality?undefined:clipSizes[target.quality].slice(0,2));
-          let encoded=await encode(delivery);
-          if(encoded.pacing){
-            delivery={...safePhoneDelivery(quality),fallback:true};
-            status("Saving the same recording as 1080p / 30 FPS…");
-            encoded=await encode(delivery);
-          }
-          if(!encoded.blob)throw Error("Phone MP4 could not be saved.");
-          captured=encoded.blob;
-          detail+=" Phone MP4 · H.264 · "+delivery.fps+" FPS.";
-          if(delivery.fallback)detail+=" Saved at 1080p / 30 FPS because the window did not sustain "+requestedFps+" FPS.";
-          if(delivery.warning||encoded.uneven)detail+=" Frame timing was uneven; there may be brief stutter.";
+          recovery.keep({blob:captured,start,end,quality,delivery,requestedFps,sourceRegion,detail,title});
+          await finishPhoneClip(signal);
+        }else{
+          detail=clipSourceLabel(sourceRegion,...clipSizes[delivery.quality].slice(0,2))+detail;
+          await onDone(captured,start,end,delivery.quality,delivery.fps,detail,title);
         }
-        if(signal.aborted)throw Error("Clip cancelled.");
-        detail=clipSourceLabel(sourceRegion,...clipSizes[delivery.quality].slice(0,2))+detail;
-        await onDone(captured,start,end,delivery.quality,delivery.fps,detail,title);
       }catch(err){
-        status((err?.message||"Clip export failed.")+" No file was saved.");
+        if(!disposed)status((err?.message||"Clip export failed.")+" No file was saved.");
       }finally{busy=false;controller=null;}
     }
-    return {save, abort:()=>controller?.abort(), get busy(){return busy;}};
+    return {save,retry,abort:()=>controller?.abort(),dispose:()=>{disposed=true;recovery.clear();controller?.abort();},get busy(){return busy;}};
   }
 
   const localArtworkMax=16*1024*1024;
@@ -1892,7 +1936,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -2321,7 +2365,7 @@ input[type=range] { cursor:pointer; min-width:0 }
             <label>Size <select class="clip-size" aria-label="Clip size"><option value="1080-vertical">1080p · Reel 9:16</option><option value="720-vertical">720p · Reel 9:16 (lighter)</option><option value="2160-vertical">4K · Reel 9:16</option><option value="1080-desktop">1080p · Laptop 16:9</option><option value="2160-desktop">4K · Laptop 16:9</option></select></label>
             <small class="clip-phone-note">Phone MP4 defaults to 1080p / 30 FPS. Choose 720p / 60 FPS for smoother motion; if it can’t keep up, the same recording saves as 1080p / 30 FPS.</small>
             <footer><button type="button" class="clip-fast">720p / 60 FPS</button></footer>
-            <footer><button type="button" class="clip-go">Capture Clip</button> <button class="clip-save" type="button" hidden>Save clip</button><a class="clip-download" aria-hidden="true" tabindex="-1" hidden></a></footer>
+            <footer><button type="button" class="clip-go">Capture Clip</button> <button class="clip-save" type="button" hidden>Save clip</button> <button class="clip-retry" type="button" hidden>Retry MP4</button><a class="clip-download" aria-hidden="true" tabindex="-1" hidden></a></footer>
             <details class="settings-sub"><summary>Export options</summary>
               <label>Frame rate <select class="clip-fps" aria-label="Clip frame rate"><option value="30">30 FPS (recommended)</option><option value="45">45 FPS</option><option value="60">60 FPS</option></select></label>
             <label>Format <select class="clip-format" aria-label="Clip format"><option value="phone">Phone MP4 (recommended)</option><option value="auto">Original recording (Auto)</option><option value="mp4">Native MP4 (if supported)</option><option value="webm">WebM</option></select></label>
@@ -2448,7 +2492,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     let clipURL="",clipBlob=null,saveFolder=null,folderGeneration=0,clipToastTimer,folderWriteQueue=Promise.resolve();
     const clipStatus=$(".clip-status"),clipDownload=$(".clip-download"),
       clipPreview=$(".clip-encoded-preview"),clipQuality=$(".clip-quality-note"),
-      clipSave=$(".clip-save");
+      clipSave=$(".clip-save"),clipRetry=$(".clip-retry");
     let filePickerFailed=false,folderAccessLost=false;
     const clipFolderSetup=$(".clip-folder"),clipFolderHelp=$(".clip-folder-help");
     const clipToast=$(".clip-saved-toast");
@@ -2522,7 +2566,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
     const clipRecorder=makeClipRecorder({
       stage,host,marker:$(".clip-marker"),cadenceMarker:$(".clip-cadence"),share:clipShare,windowID:currentID,currentTrack:currentID,progress:msNow,playing,seek,
-      toggle:()=>P.togglePlay(),status:text=>{clipStatus.textContent=text;},
+      toggle:()=>P.togglePlay(),status:text=>{clipStatus.textContent=text;},showRetry:available=>{clipRetry.hidden=!available;},
       enter:portrait=>{
         settings(false);stopIntro();view("live");
         host.dataset.clip="on";stage.classList.add("clip-exporting");stage.classList.toggle("clip-mobile",portrait);resize();
@@ -2556,6 +2600,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       try{clipDownload.click();}catch{}
       clipStatus.textContent=prefix+"Download requested. If it doesn’t appear in Downloads, click Save clip.";
     }
+    listen(clipRetry,"click",()=>clipRecorder.retry());
     listen(clipSave,"click",async()=>{
       const blob=clipBlob,name=clipDownload.download;
       if(!blob)return;
@@ -3229,7 +3274,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     P.addEventListener?.("onplaypause",update);
     function close() {
       if (!active) return;
-      clipRecorder.abort();clipShare.disconnect();clearClip();clearTimeout(clipToastTimer);
+      clipRecorder.dispose();clipShare.disconnect();clearClip();clearTimeout(clipToastTimer);
       active = false; serial++;
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
