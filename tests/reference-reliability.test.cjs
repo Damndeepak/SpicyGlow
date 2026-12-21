@@ -32,7 +32,7 @@ test('classic and new maps alternate in the same existing slots and keep the loo
  assert.deepEqual(mapStyles(rows,'map').slice(0,4),['route','classic','route','classic']);
  assert.equal(mapStyles(rows,'chat').some(Boolean),false);
 });
-test('each lyric onset can trigger an independent, bounded whole-box hop for Messages and Maps',()=>{
+test('a whole-box hop is bounded for Messages and Maps',()=>{
  const {boxWordBounce}=require('../spicy-glow.js');
  for(const map of [true,false])for(const light of [true,false]){
   const action=boxWordBounce(112,map,light);
@@ -40,4 +40,32 @@ test('each lyric onset can trigger an independent, bounded whole-box hop for Mes
   assert.match(action.frames[1].translate,/-\d*\.\d+em$/);
   assert.equal(action.frames[0].translate,'0 0');assert.equal(action.frames.at(-1).scale,'1 1');
  }
+});
+
+test('soft whole-box motion is grouped, never overlaps, and skips late edges',()=>{
+ const {groupedBounceWindow,boxWordBounce}=require('../spicy-glow.js');
+ const words=[0,180,360,520,690,860,1030].map(at=>({at}));
+ assert.deepEqual(words.map((_,i)=>groupedBounceWindow(words,i,1400)),[0,0,500,0,0,540,0]);
+ assert.equal(groupedBounceWindow(words,5,1400,700),0);
+ assert.equal(groupedBounceWindow(words,5,950,360),0);
+ assert.equal(groupedBounceWindow([0,55,85].map(at=>({at})),2,1100),0);
+ const motion=boxWordBounce(500,false,false);
+ assert.equal(motion.duration,280);
+ assert.equal(motion.frames[1].offset,.46);
+ assert.equal(motion.frames[1].translate,'0 -0.037em');
+ assert.equal(motion.frames.at(-1).translate,'0 0');
+});
+
+test('the haze center follows the neon perimeter, inset from each edge',()=>{
+ const {heatEdgePose}=require('../spicy-glow.js');
+ const w=1000,h=500,p=2*(w+h);
+ for(const [d,x,y,angle] of [[500,500,25,0],[1250,975,250,90],[2000,500,475,0],[2750,25,250,90]]){
+   const pose=heatEdgePose(1-d/p,w,h);
+   assert.ok(Math.abs(pose.x-x)<1e-8&&Math.abs(pose.y-y)<1e-8);
+   assert.equal(pose.angle,angle);
+   assert.equal(pose.alpha,1);
+ }
+ assert.ok(heatEdgePose(1,w,h).alpha<.3);
+ const src=require('node:fs').readFileSync(require.resolve('../spicy-glow.js'),'utf8');
+ assert.match(src,/clip-exporting[^\n]*\.heat-shimmer\)\s*\{display:none/);
 });

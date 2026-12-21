@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.6
+// VERSION: 1.5.24-preview.7
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -164,13 +164,20 @@
     let count=0;
     return lines.map(line=>kind(line,mode)==="map"?(count++%2?"classic":"route"):"");
   }
+  function groupedBounceWindow(words,index,lineEnd,lastPulse=-Infinity){
+    const at=words[index]?.at;
+    if(!Number.isFinite(at)||(index+1)%3!==0||at-lastPulse<310||at-words[0].at<135) return 0;
+    const next=words[index+3]?.at??lineEnd;
+    const window=Math.min(next,lineEnd)-at;
+    return window>=125?window:0;
+  }
   function boxWordBounce(gap, map=false, light=false){
-    const duration=Math.min(light?154:222,Math.max(0,gap*.9));
-    const lift=map?(light?.035:.052):(light?.042:.066);
-    const scale=map?(light?1.004:1.008):(light?1.006:1.012);
+    const duration=Math.min(light?235:280,Math.max(0,gap*.94));
+    const lift=map?(light?.018:.027):(light?.024:.037);
+    const scale=map?(light?1.001:1.003):(light?1.002:1.005);
     return {duration,frames:[
-      {translate:"0 0",scale:"1 1",easing:"cubic-bezier(.28,0,.26,1)"},
-      {translate:"0 -"+lift+"em",scale:scale+" "+(1+(scale-1)*.62),offset:.37,easing:"cubic-bezier(.30,0,.34,1)"},
+      {translate:"0 0",scale:"1 1",easing:"cubic-bezier(.42,0,.58,1)"},
+      {translate:"0 -"+lift+"em",scale:scale+" "+(1+(scale-1)*.62),offset:.46,easing:"cubic-bezier(.42,0,.58,1)"},
       {translate:"0 0",scale:"1 1"}
     ]};
   }
@@ -1594,8 +1601,20 @@
     return gpu ? (light?1000/60:0) : (light?1000/24:1000/30);
   }
 
+  // The haze follows the same clockwise perimeter coordinates as the neon.
+  function heatEdgePose(phase,w,h){
+    const perimeter=2*(w+h), d=(((1-phase)*perimeter%perimeter)+perimeter)%perimeter;
+    const inset=25;
+    let x,y,angle,corner;
+    if(d<w){x=d;y=inset;angle=0;corner=Math.min(d,w-d);}
+    else if(d<w+h){x=w-inset;y=d-w;angle=90;corner=Math.min(y,h-y);}
+    else if(d<2*w+h){x=2*w+h-d;y=h-inset;angle=0;corner=Math.min(x,w-x);}
+    else{x=inset;y=perimeter-d;angle=90;corner=Math.min(y,h-y);}
+    return {x,y,angle,alpha:clamp((corner+18)/74,0,1)};
+  }
+
   // V11's edge renderer, isolated from its old fullscreen hooks and other effects.
-  function makeV11Bezel(canvas, S, opts, onPalette=()=>{}) {
+  function makeV11Bezel(canvas, S, opts, onPalette=()=>{}, haze=null) {
     const gpuCanvas=canvas.cloneNode?.(false), gpu=gpuCanvas&&makeV11GL(gpuCanvas);
     let gpuLive=!!gpu, surface=canvas, ctx=null;
     if(gpuLive){surface=gpuCanvas;canvas.replaceWith(surface);}
@@ -1607,7 +1626,19 @@
     let dead=false, paintNeeded=true, pos=.15, loudGlow=.45, neon=[222,222,228], targetColour=[222,222,228], coverTone=[177,132,255];
     const mixedColour=[0,0,0];
     let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false;
-    let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB;
+    let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB,heatSetting;
+    let lastHaze=-Infinity;
+    const hazeSupported=!!haze&&globalThis.CSS?.supports("backdrop-filter","url(#sg-heat) blur(.6px)");
+    function paintHaze(now,show,force){
+      if(!haze)return;
+      if(haze.hidden===show)haze.hidden=!show;
+      if(!show){lastHaze=-Infinity;return;}
+      if(!force&&now-lastHaze<29)return;
+      lastHaze=now;
+      const {x,y,angle,alpha}=heatEdgePose(pos,w0,h0);
+      haze.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%) rotate("+angle+"deg)";
+      haze.style.opacity=(alpha*(.60+.34*loudGlow)).toFixed(2);
+    }
     const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
     function phaseTravel(f, energy=.5) {
       // Spend more of this same beat's travel on a louder attack.
@@ -1881,9 +1912,9 @@
     if(gpuLive)gpuCanvas.addEventListener("webglcontextlost",fallBack);
     function updateSettings(){
       if(speedSetting===opts.neon&&themeSetting===opts.theme&&accentSetting===opts.bezelAccent&&
-        glowSetting===opts.glow&&pairSetting===opts.neonPair&&aSetting===opts.neonA&&bSetting===opts.neonB)return;
+        glowSetting===opts.glow&&pairSetting===opts.neonPair&&aSetting===opts.neonA&&bSetting===opts.neonB&&heatSetting===opts.heatShimmer)return;
       speedSetting=opts.neon;themeSetting=opts.theme;accentSetting=opts.bezelAccent;glowSetting=opts.glow;
-      pairSetting=opts.neonPair;aSetting=opts.neonA;bSetting=opts.neonB;
+      pairSetting=opts.neonPair;aSetting=opts.neonA;bSetting=opts.neonB;heatSetting=opts.heatShimmer;
       const colours=neonColors({...opts,accent:opts.bezelAccent},"#ffffff").map(hex);
       colourA=colours[0]; colourB=colours[1]; paintNeeded=true;
     }
@@ -1904,7 +1935,8 @@
       if(surface.hidden!==!show)surface.hidden=!show;
       const sampleArt=(opts.innerReflection||opts.bezelAccent==="art")&&opts.theme!=="mono"?art:"";
       if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
-      if(!show){stamp=0;paintNeeded=true;return;}
+      if(!show){paintHaze(now,false);stamp=0;paintNeeded=true;return;}
+      if(light||!opts.heatShimmer)paintHaze(now,false);
       if(light!==priorLight){priorLight=light;raster();}
       updateSettings();
       // Keep the last visible position on pause, not a black preview.
@@ -1926,7 +1958,7 @@
       for(let i=0;i<3;i++)neon[i]+=(targetColour[i]-neon[i])*(dt?1-Math.exp(-dt*5):1);
       const beatMode=b.marker>=0?reportedMode:"free-drift";
       if(surface.dataset.beatMode!==beatMode)surface.dataset.beatMode=beatMode;
-      draw(now);drawnSec=sec;paintNeeded=false;
+      draw(now);paintHaze(now,hazeSupported&&opts.heatShimmer&&!light,paintNeeded);drawnSec=sec;paintNeeded=false;
 
     }
     return {resize,step,close(){
@@ -1936,14 +1968,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, boxWordBounce, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:110,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
   const opts = { ...defaults };
   
   try {
@@ -1991,7 +2023,7 @@
 }
 button, input, select { font:inherit; color:inherit; accent-color:var(--blue) }
 :host([data-clip]) {background:#000!important}
-.stage.clip-exporting :is(.tools,.seek,.rail,.panel,.traffic,.dock,.clock,.v11-bezel) {display:none!important}
+.stage.clip-exporting :is(.tools,.seek,.rail,.panel,.traffic,.dock,.clock,.v11-bezel,.heat-shimmer) {display:none!important}
 .clip-encoded-preview {display:block;width:min(100%,230px);max-height:37vh;object-fit:contain;background:#090c14;border-radius:9px;margin:7px auto 0}
 .clip-quality-note {font-variant-numeric:tabular-nums}
 .stage.clip-mobile {inset:auto;left:50%;top:50%;width:min(100vw,56.25vh);height:min(100vh,177.7778vw);transform:translate(-50%,-50%);container-type:inline-size;--v:1.12cqw;--u:1.5cqw}
@@ -2089,6 +2121,11 @@ input[type=range] { cursor:pointer; min-width:0 }
      linear-gradient(to top,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to right,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to left,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px);}
+/* A single feathered patch, not a permanent strip or a full-screen filter. */
+.heat-shimmer {position:absolute;top:0;left:0;width:clamp(150px,22vw,290px);height:42px;z-index:2;pointer-events:none;
+  border-radius:50%;mask-image:radial-gradient(ellipse at center,#000 0%,#000d 29%,transparent 70%);
+  backdrop-filter:blur(.65px);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-5%25%22%20y%3D%22-25%25%22%20width%3D%22110%25%22%20height%3D%22150%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.035%20.099%22%20numOctaves%3D%221%22%20seed%3D%224%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%229%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(.65px);
+  will-change:transform;opacity:0}
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
@@ -2340,7 +2377,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       </div>
 
       <div class="clip-saved-toast" role="status"></div>
-      <canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
+      <div class="heat-shimmer" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
@@ -2348,11 +2385,14 @@ input[type=range] { cursor:pointer; min-width:0 }
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
           ${check("neonEnabled","Neon glow")}
+          ${check("heatShimmer","Heat shimmer")}
+          ${check("timeline","Show timeline")}
+        </section>
+        <details class="settings-group"><summary>Neon colours</summary>
           <label>Neon colour<select data-opt="bezelAccent"><option value="art">Album colour</option><option value="ice">Ice violet</option><option value="custom">Custom colour</option><option value="mix">Two-colour mix</option></select></label>
           <label class="v11-pair" hidden>Mix preset<select data-opt="neonPair"><option value="custom">Custom pair</option><option value="aurora">Aurora</option><option value="candy">Candy</option><option value="sunset">Sunset</option></select></label>
           <label class="v11-a" hidden>Colour A<input type="color" data-opt="neonA"></label><label class="v11-b" hidden>Colour B<input type="color" data-opt="neonB"></label>
-          ${check("timeline","Show timeline")}
-        </section>
+        </details>
         <details class="settings-group"><summary>Export a clip</summary>
           <fieldset class="clip-range"><legend class="panel-sr">Clip export</legend>
             <small class="clip-folder-name">Save to: default Downloads</small>
@@ -2376,9 +2416,9 @@ input[type=range] { cursor:pointer; min-width:0 }
             <video class="clip-encoded-preview" aria-label="Encoded clip preview" controls playsinline preload="metadata" hidden></video>
           </fieldset>
         </details>
-        <details class="settings-group"><summary>Advanced settings</summary>
+        <details class="settings-group"><summary>More settings</summary>
           <details class="settings-sub"><summary>Lyrics and motion</summary>
-            <label>Box motion<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
+            <label>Box style<select data-opt="boxStyle"><option value="bubble">Quick Bubble</option><option value="slide">Message Slide</option><option value="glass">Glass Unfold</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Kinetic Typography")}
             <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" data-opt="lyricWidth"></label>
           <label>Lyric timing <output class="sync-value"></output><input type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
@@ -2440,7 +2480,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         wall.style.setProperty("--reflect-"+side,"rgb("+patch.colour.join(",")+")");
         wall.style.setProperty("--reflect-y-"+side,patch.y.toFixed(1)+"%");
       }
-    });
+    },$(".heat-shimmer"));
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off", localReady=false;
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
@@ -2773,7 +2813,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!rows.length) return;
       const box = thread.lastElementChild, { type } = rows.at(-1);
       sceneMotion={box,map:type==="map",route:box.querySelector(".route-run"),dot:box.querySelector(".route-dot"),
-        pin:box.querySelector(".route-pin")||box.querySelector(".pin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,pulse:null};
+        pin:box.querySelector(".route-pin")||box.querySelector(".pin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,deliveredLive:false,lastPulse:-Infinity,pulse:null};
       fit();
       if (!animateChange) return;
       const nextRects=new Map([...thread.children].filter(node=>node!==box&&!node.hidden).map(node=>[node,node.getBoundingClientRect()]));
@@ -2783,8 +2823,6 @@ input[type=range] { cursor:pointer; min-width:0 }
         const to = nextRects.get(prior);
         animate(prior,[{ transform:"translate("+(from.left-to.left)+"px,"+(from.bottom-to.bottom)+"px)" },
           { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], boxStyle==="bubble"?265:boxStyle==="slide"?470:410,"cubic-bezier(.16,1,.3,1)");
-        if (prior.classList.contains("map") && Number(prior.dataset.lyricIndex) === i-1)
-          animate(prior.querySelector(".tile"),[{transform:"scaleY(1.10)"},{transform:"scaleY(1)"}],230,"cubic-bezier(.23,.8,.26,1)");
       }
       const arrival=entrance(type,available,boxStyle);
       box.dataset.entrance = boxStyle;
@@ -2808,23 +2846,32 @@ input[type=range] { cursor:pointer; min-width:0 }
         const relative=time,moving=motion()&&opts.lyricMotion;
         const scene=sceneMotion;
         const sceneEnd=Math.max(line.at+1,line.end??lines[i+1]?.at??line.at+2000);
-        if(scene?.route&&scene.dot&&(jump||Math.abs(time-scene.lastRoute)>=32)){
-          const f=motion()?clamp((time-line.at)/(sceneEnd-line.at),0,1):1, [x,y]=lyricRoutePoint(f);
-          scene.route.setAttribute("stroke-dashoffset",String(1000*(1-f)));
-          scene.dot.setAttribute("cx",x.toFixed(2));scene.dot.setAttribute("cy",y.toFixed(2));
+        const canMove=motion(), isPlaying=lastPlaying??playing();
+        if(scene?.route&&scene.dot&&(jump||Math.abs(time-scene.lastRoute)>=(activeLight?42:27))){
+          const f=canMove?clamp((time-line.at)/(sceneEnd-line.at),0,1):1;
+          if(f!==scene.routeProgress){
+            const [x,y]=lyricRoutePoint(f);
+            scene.route.setAttribute("stroke-dashoffset",String(1000*(1-f)));
+            scene.dot.setAttribute("transform","translate("+ (x-112).toFixed(2)+" "+(y-91).toFixed(2)+")");
+            scene.routeProgress=f;
+          }
           scene.lastRoute=time;
         }
         if(scene?.delivered){
           const done=(line.words.at(-1)?.at??sceneEnd)+170;
-          scene.delivered.hidden=!motion()||!playing()||time<done||time>=Math.min(sceneEnd,done+380);
+          const visible=canMove&&isPlaying&&time>=done&&time<Math.min(sceneEnd,done+380);
+          if(visible!==scene.deliveredLive){scene.delivered.hidden=!visible;scene.deliveredLive=visible;}
         }
         const count=moving?indexAt(kineticNodes,relative)+1:kineticNodes.length;
-        const snap=jump||!(lastPlaying??playing());
+        const snap=jump||!isPlaying;
         while(kineticSeen>count) {
           const node=kineticNodes[--kineticSeen];
           node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;node.token.classList.remove("read");
         }
-        if(snap||!moving)scene?.pulse?.cancel();
+        if((snap||!moving)&&scene){
+          if(scene.pulse){scene.pulse.cancel();scene.pulse=null;}
+          if(jump)scene.lastPulse=-Infinity;
+        }
         if(snap) for(let j=0;j<kineticSeen;j++) {
           const node=kineticNodes[j];node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;
         }
@@ -2837,18 +2884,18 @@ input[type=range] { cursor:pointer; min-width:0 }
             const duration=kineticDuration(node.hero,gap);
             const elapsed=Math.max(0,relative-node.at);
             if(scene?.box){
-              const bounce=boxWordBounce(gap,scene.map,activeLight);
-              if(bounce.duration>=25&&elapsed<bounce.duration){
-                scene.pulse?.cancel();
+              const window=groupedBounceWindow(kineticNodes,node.index,sceneEnd,scene.lastPulse);
+              if(window&&elapsed<55){
+                const bounce=boxWordBounce(window,scene.map,activeLight);
                 scene.pulse=animate(scene.box,bounce.frames,bounce.duration,"linear");
-                if(scene.pulse)scene.pulse.currentTime=elapsed;
+                if(scene.pulse){scene.lastPulse=node.at;scene.pulse.currentTime=elapsed;}
               }
             }
             if(duration<75||elapsed>=duration)continue;
             const keyframes=[0,.20,.36,.67,1].map(offset=>{
               const [alpha,x,y,scale,tilt]=kineticPose(offset*kineticDuration(node.hero),node.side,node.hero);
               return {offset,opacity:offset===0?0:offset===1?1:alpha,
-                transform:offset===1?"none":"translate3d("+x+"em,"+y+"em,0) rotate("+tilt+"deg) scale("+scale+")"};
+                transform:offset===1?"none":"translate3d("+(x*.58)+"em,"+(y*.58)+"em,0) rotate("+(tilt*.5)+"deg) scale("+(1+(scale-1)*.56)+")"};
             });
             const reveal=!activeLight&&segmenter?shapedReveal(node.ink,graphemes(node.ink.textContent),duration):null;
             node.anim=animate(node.token,keyframes,duration,"linear");
@@ -3135,7 +3182,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!motion()) for (const a of animations) a.cancel();
       if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback" || key==="nopxxFallback") videoStep();
       if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
-      if(!key||["reduce","renderMode","theme","innerReflection","neon","neonEnabled","glow","bezelAccent","neonPair","neonA","neonB"].includes(key)){bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);wakeFrame();}
+      if(!key||["reduce","renderMode","theme","innerReflection","neon","neonEnabled","heatShimmer","glow","bezelAccent","neonPair","neonA","neonB"].includes(key)){bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);wakeFrame();}
     }
     function stopIntro() { clearTimeout(delay1); clearTimeout(delay2); }
     function view(next) {
