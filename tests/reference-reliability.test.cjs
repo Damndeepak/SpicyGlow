@@ -23,3 +23,21 @@ test('cover opens proportionally and Strong matches the 2.8-second observed lap'
  assert.equal(1/edgeSweepRate('strong'),2.8);
  assert.ok(edgeSweepRate('normal')<edgeSweepRate('strong')&&edgeSweepRate('strong')<edgeSweepRate('ultra'));
 });
+test('classic and new maps alternate in the same existing slots and keep the look on seek',()=>{
+ const {mapStyles,kind}=require('../spicy-glow.js');
+ const rows=Array.from({length:16},(_,n)=>({at:n*1000,n,text:'line'}));
+ const styles=mapStyles(rows,'mixed');
+ assert.deepEqual(styles.map((mode,i)=>mode?[i,mode]:null).filter(Boolean),[[2,'route'],[8,'classic'],[14,'route']]);
+ assert.ok(rows.every((row,i)=>Boolean(styles[i])===(kind(row,'mixed')==='map')));
+ assert.deepEqual(mapStyles(rows,'map').slice(0,4),['route','classic','route','classic']);
+ assert.equal(mapStyles(rows,'chat').some(Boolean),false);
+});
+test('each lyric onset can trigger an independent, bounded whole-box hop for Messages and Maps',()=>{
+ const {boxWordBounce}=require('../spicy-glow.js');
+ for(const map of [true,false])for(const light of [true,false]){
+  const action=boxWordBounce(112,map,light);
+  assert.ok(action.duration<112&&action.duration>=100);
+  assert.match(action.frames[1].translate,/-\d*\.\d+em$/);
+  assert.equal(action.frames[0].translate,'0 0');assert.equal(action.frames.at(-1).scale,'1 1');
+ }
+});
