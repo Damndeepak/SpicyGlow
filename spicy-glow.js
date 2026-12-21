@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.7
+// VERSION: 1.5.24-preview.8
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -1604,17 +1604,17 @@
   // The haze follows the same clockwise perimeter coordinates as the neon.
   function heatEdgePose(phase,w,h){
     const perimeter=2*(w+h), d=(((1-phase)*perimeter%perimeter)+perimeter)%perimeter;
-    const inset=25;
+    const inset=39;
     let x,y,angle,corner;
     if(d<w){x=d;y=inset;angle=0;corner=Math.min(d,w-d);}
     else if(d<w+h){x=w-inset;y=d-w;angle=90;corner=Math.min(y,h-y);}
     else if(d<2*w+h){x=2*w+h-d;y=h-inset;angle=0;corner=Math.min(x,w-x);}
     else{x=inset;y=perimeter-d;angle=90;corner=Math.min(y,h-y);}
-    return {x,y,angle,alpha:clamp((corner+18)/74,0,1)};
+    return {x,y,angle,alpha:clamp((corner+37)/87,0,1)};
   }
 
   // V11's edge renderer, isolated from its old fullscreen hooks and other effects.
-  function makeV11Bezel(canvas, S, opts, onPalette=()=>{}, haze=null) {
+  function makeV11Bezel(canvas, S, opts, onPalette=()=>{}, haze=null, artHaze=null) {
     const gpuCanvas=canvas.cloneNode?.(false), gpu=gpuCanvas&&makeV11GL(gpuCanvas);
     let gpuLive=!!gpu, surface=canvas, ctx=null;
     if(gpuLive){surface=gpuCanvas;canvas.replaceWith(surface);}
@@ -1628,16 +1628,29 @@
     let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false;
     let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB,heatSetting;
     let lastHaze=-Infinity;
-    const hazeSupported=!!haze&&globalThis.CSS?.supports("backdrop-filter","url(#sg-heat) blur(.6px)");
-    function paintHaze(now,show,force){
-      if(!haze)return;
-      if(haze.hidden===show)haze.hidden=!show;
+    function showLens(node,show,light){
+      if(!node)return;
+      if(node.hidden===show)node.hidden=!show;
+      if(show){
+        const quality=light?"light":"full";
+        if(node.dataset.heatQuality!==quality)node.dataset.heatQuality=quality;
+      }
+    }
+    function moveLens(node,x,y,angle,alpha,phase){
+      if(!node||node.hidden)return;
+      node.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%) rotate("+angle.toFixed(1)+"deg)";
+      node.style.opacity=alpha.toFixed(2);
+      node.style.setProperty("--heat-wave",phase.toFixed(1)+"%");
+    }
+    function paintHaze(now,show,force,light=false,art=false){
+      showLens(haze,show,light);
+      showLens(artHaze,show&&art,light);
       if(!show){lastHaze=-Infinity;return;}
-      if(!force&&now-lastHaze<29)return;
+      if(!force&&now-lastHaze<(light?46:28))return;
       lastHaze=now;
-      const {x,y,angle,alpha}=heatEdgePose(pos,w0,h0);
-      haze.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%) rotate("+angle+"deg)";
-      haze.style.opacity=(alpha*(.60+.34*loudGlow)).toFixed(2);
+      const {x,y,angle,alpha}=heatEdgePose(pos,w0,h0), wave=pos*Math.PI*2;
+      moveLens(haze,x,y,angle,alpha*(.73+.26*loudGlow),50+31*Math.sin(wave*3));
+      if(art)moveLens(artHaze,w0*(.57+.21*Math.cos(wave)),h0*(.52+.245*Math.sin(wave)),-17+12*Math.sin(wave*2),.84+.13*loudGlow,50+34*Math.cos(wave*3));
     }
     const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
     function phaseTravel(f, energy=.5) {
@@ -1936,7 +1949,7 @@
       const sampleArt=(opts.innerReflection||opts.bezelAccent==="art")&&opts.theme!=="mono"?art:"";
       if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
       if(!show){paintHaze(now,false);stamp=0;paintNeeded=true;return;}
-      if(light||!opts.heatShimmer)paintHaze(now,false);
+      if(!opts.heatShimmer)paintHaze(now,false);
       if(light!==priorLight){priorLight=light;raster();}
       updateSettings();
       // Keep the last visible position on pause, not a black preview.
@@ -1958,7 +1971,7 @@
       for(let i=0;i<3;i++)neon[i]+=(targetColour[i]-neon[i])*(dt?1-Math.exp(-dt*5):1);
       const beatMode=b.marker>=0?reportedMode:"free-drift";
       if(surface.dataset.beatMode!==beatMode)surface.dataset.beatMode=beatMode;
-      draw(now);paintHaze(now,hazeSupported&&opts.heatShimmer&&!light,paintNeeded);drawnSec=sec;paintNeeded=false;
+      draw(now);if(haze||artHaze)paintHaze(now,opts.heatShimmer,paintNeeded,light,!!art);drawnSec=sec;paintNeeded=false;
 
     }
     return {resize,step,close(){
@@ -2121,11 +2134,20 @@ input[type=range] { cursor:pointer; min-width:0 }
      linear-gradient(to top,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to right,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to left,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px);}
-/* A single feathered patch, not a permanent strip or a full-screen filter. */
-.heat-shimmer {position:absolute;top:0;left:0;width:clamp(150px,22vw,290px);height:42px;z-index:2;pointer-events:none;
-  border-radius:50%;mask-image:radial-gradient(ellipse at center,#000 0%,#000d 29%,transparent 70%);
-  backdrop-filter:blur(.65px);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-5%25%22%20y%3D%22-25%25%22%20width%3D%22110%25%22%20height%3D%22150%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.035%20.099%22%20numOctaves%3D%221%22%20seed%3D%224%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%229%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(.65px);
-  will-change:transform;opacity:0}
+/* Feathered local lenses: the screenshot/export and lyrics stay sharp. */
+.heat-shimmer {position:absolute;top:0;left:0;width:clamp(185px,32vw,420px);height:84px;z-index:2;pointer-events:none;
+  border-radius:50%;mask-image:radial-gradient(ellipse at center,#000 0%,#000 33%,#0009 54%,transparent 73%);
+  backdrop-filter:blur(1.15px) contrast(1.10);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-12%25%22%20y%3D%22-30%25%22%20width%3D%22124%25%22%20height%3D%22160%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.019%20.062%22%20numOctaves%3D%222%22%20seed%3D%224%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%2243%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(1.15px) contrast(1.10);
+  opacity:0}
+.heat-shimmer::after{content:"";position:absolute;inset:0;border-radius:inherit;
+  background:repeating-radial-gradient(ellipse at var(--heat-wave,50%) 118%,#e4efff00 0 15px,#e4efff22 17px 19px,#0000 23px 30px,#0003 32px 34px,#0000 38px 44px);
+  opacity:.70}
+.heat-art{width:clamp(145px,26vw,345px);height:clamp(96px,19vh,182px);
+  backdrop-filter:blur(1.1px) contrast(1.12);backdrop-filter:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cfilter%20id%3D%22h%22%20x%3D%22-12%25%22%20y%3D%22-30%25%22%20width%3D%22124%25%22%20height%3D%22160%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.023%20.046%22%20numOctaves%3D%222%22%20seed%3D%2211%22%20result%3D%22n%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20in2%3D%22n%22%20scale%3D%2249%22%20xChannelSelector%3D%22R%22%20yChannelSelector%3D%22G%22%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#h") blur(1.1px) contrast(1.12)}
+.stage:not(.live) .heat-art{display:none}
+.heat-shimmer[data-heat-quality="light"]{width:clamp(135px,22vw,278px);height:66px;backdrop-filter:blur(1.3px) contrast(1.11)}
+.heat-art[data-heat-quality="light"]{width:clamp(130px,18vw,228px);height:100px}
+.conversation{z-index:4}
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
 .time { font-size:calc(14.1 * var(--v)); font-weight:730; line-height:.93; letter-spacing:-.075em; padding-right:.07em; font-variant-numeric:tabular-nums }
@@ -2377,7 +2399,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       </div>
 
       <div class="clip-saved-toast" role="status"></div>
-      <div class="heat-shimmer" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
+      <div class="heat-shimmer heat-edge" aria-hidden="true" hidden></div><div class="heat-shimmer heat-art" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
         <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
@@ -2480,7 +2502,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         wall.style.setProperty("--reflect-"+side,"rgb("+patch.colour.join(",")+")");
         wall.style.setProperty("--reflect-y-"+side,patch.y.toFixed(1)+"%");
       }
-    },$(".heat-shimmer"));
+    },$(".heat-edge"),$(".heat-art"));
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off", localReady=false;
     const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);

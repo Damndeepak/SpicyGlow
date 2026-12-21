@@ -59,13 +59,13 @@ test('soft whole-box motion is grouped, never overlaps, and skips late edges',()
 test('the haze center follows the neon perimeter, inset from each edge',()=>{
  const {heatEdgePose}=require('../spicy-glow.js');
  const w=1000,h=500,p=2*(w+h);
- for(const [d,x,y,angle] of [[500,500,25,0],[1250,975,250,90],[2000,500,475,0],[2750,25,250,90]]){
+ for(const [d,x,y,angle] of [[500,500,39,0],[1250,961,250,90],[2000,500,461,0],[2750,39,250,90]]){
    const pose=heatEdgePose(1-d/p,w,h);
    assert.ok(Math.abs(pose.x-x)<1e-8&&Math.abs(pose.y-y)<1e-8);
    assert.equal(pose.angle,angle);
    assert.equal(pose.alpha,1);
  }
- assert.ok(heatEdgePose(1,w,h).alpha<.3);
+ assert.ok(heatEdgePose(1,w,h).alpha<.45);
  const src=require('node:fs').readFileSync(require.resolve('../spicy-glow.js'),'utf8');
  assert.match(src,/clip-exporting[^\n]*\.heat-shimmer\)\s*\{display:none/);
 });
