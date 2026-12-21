@@ -131,8 +131,11 @@ const { mkdirSync } = require("node:fs");
     assert.equal(await page.locator(".clip-format").isVisible(),false);
     await page.getByText("Export options",{exact:true}).click();
     assert.equal(await page.locator(".clip-format").inputValue(),"phone");
-    assert.equal(await page.locator(".clip-fps").inputValue(),"45");
+    assert.equal(await page.locator(".clip-fps").inputValue(),"30");
     assert.equal(await page.locator(".clip-size").inputValue(),"1080-vertical");
+    await page.getByRole("button",{name:"720p / 60 FPS",exact:true}).click();
+    assert.equal(await page.locator(".clip-size").inputValue(),"720-vertical");
+    assert.equal(await page.locator(".clip-fps").inputValue(),"60");
     await page.keyboard.press("Escape");
     assert.equal(await page.locator(".panel").isVisible(),false);
     await page.evaluate(() => {
