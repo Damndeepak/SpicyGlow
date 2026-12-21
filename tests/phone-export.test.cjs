@@ -2,10 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {phoneClipSettings,phoneClipArgs,phoneFramePacing,phoneEncoderPacing} = require("../spicy-glow.js");
 
-test("phone MP4 caps 4K size at 1080p and defaults to 45 FPS without changing orientation", () => {
-  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:45});
-  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:45});
-  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:45});
+test("phone MP4 caps 4K size at 1080p and defaults to 30 FPS without changing orientation", () => {
+  assert.deepEqual(phoneClipSettings("2160-vertical"),{quality:"1080-vertical",fps:30});
+  assert.deepEqual(phoneClipSettings("2160-desktop"),{quality:"1080-desktop",fps:30});
+  assert.deepEqual(phoneClipSettings("720-vertical"),{quality:"720-vertical",fps:30});
 });
 test("phone encoder uses H.264, 4:2:0, silent AAC and a progressive MP4 container", () => {
   const args=phoneClipArgs("capture","4.250",60);
@@ -51,4 +51,17 @@ test("45 FPS stays exact and a 24 frame-per-second window is not marked smooth",
  assert.equal(a[a.indexOf("-vf")+1],"fps=45,format=yuv420p");
  assert.equal(phoneFramePacing(144,6000,60,45),false);
  assert.equal(phoneFramePacing(270,6000,37,45),true);
+});
+
+test("a 50 FPS window with a gap still saves its valid 45 FPS file",()=>{
+ const {phoneCaptureDelivery}=require("../spicy-glow.js");
+ assert.deepEqual(phoneCaptureDelivery("720-vertical",45,250,5000,142),{quality:"720-vertical",fps:45,warning:true});
+});
+test("60 FPS is kept if pacing is good; a slower capture saves at 1080p/30",()=>{
+ const {phoneCaptureDelivery}=require("../spicy-glow.js");
+ assert.deepEqual(phoneCaptureDelivery("720-vertical",60,295,5000,35),{quality:"720-vertical",fps:60});
+ assert.deepEqual(phoneCaptureDelivery("720-vertical",60,250,5000,142),{quality:"1080-vertical",fps:30,fallback:true});
+ assert.deepEqual(phoneCaptureDelivery("1080-desktop",45,120,5000,51),{quality:"1080-desktop",fps:30,fallback:true});
+ const a=phoneClipArgs("capture","5",30,[1080,1920]);
+ assert.equal(a[a.indexOf("-vf")+1],"fps=30,scale=1080:1920:flags=bicubic,format=yuv420p");
 });
