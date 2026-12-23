@@ -95,3 +95,19 @@ test("Auto and Light retain moving frames while bounding texture uploads and can
     f.run.close();
   }
 });
+
+test("Auto follows a 30 fps source across uneven display ratios",()=>{
+  for(const hz of [60,75,120,144]){
+    const f=fixture(()=>"auto");
+    let decoded=0;
+    f.native.getVideoPlaybackQuality=()=>({totalVideoFrames:decoded,droppedVideoFrames:0});
+    f.prime();
+    for(let i=1;i<=hz*3;i++){
+      f.native.currentTime=i/hz;
+      decoded=Math.floor(i*30/hz);
+      f.raf(250+i*1000/hz);
+    }
+    assert.ok(f.draws.length>=89&&f.draws.length<=91,hz+" Hz: "+f.draws.length);
+    f.run.close();
+  }
+});

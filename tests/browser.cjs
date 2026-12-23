@@ -31,6 +31,16 @@ const { mkdirSync } = require("node:fs");
     await page.waitForFunction(() => document.querySelector("#spicy-glow").shadowRoot.querySelector(".art").naturalWidth > 0);
     await page.waitForTimeout(1900);
     await shot("conversation");
+    // Cross the line boundary in playback. Seeking straight to the map
+    // skips the outgoing animation and can hide transition-only errors.
+    await seek(4680);
+    await page.waitForTimeout(200);
+    await page.keyboard.press("Space");
+    await visible(".map.current .pin");
+    await page.waitForTimeout(650);
+    assert.equal(await page.locator(".departing").count(),0);
+    assert.equal(await page.locator(".conversation .prior").count(),0);
+    await page.keyboard.press("Space");
     await seek(8090);
     await visible(".map.current .pin");
     await shot("map");
