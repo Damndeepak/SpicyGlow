@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.10
+// VERSION: 1.5.24-preview.11
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -442,7 +442,7 @@
     return /^https:\/\/canvaz\.scdn\.co\/upload\/(?:artist|licensor)\/[a-z0-9]+\/video\/[a-z0-9-]+\.cnvs\.mp4$/i.test(match.media)
       ? match.media : "";
   }
-  function mountNativeCanvas(mirror,onState,doc,getTrack,direct){
+  function mountNativeCanvas(mirror,onState,doc,getTrack,direct,getQuality=()=>"full"){
     const ctx=mirror.getContext("2d",{alpha:false});
     let track="", observed=null, previous=null, selected=null, rejected=null;
     let candidateAt=0, state="", pending=null, revision=0, lastPoll=-Infinity;
@@ -468,7 +468,9 @@
     }
     function draw(n){
       if(!ctx||n.mediaKeys||n.readyState<2||n.error||!n.videoWidth||!n.videoHeight)return false;
-      const scale=Math.min(1,720/Math.max(n.videoWidth,n.videoHeight));
+      const quality=getQuality();
+      const maxSide=quality==="light"?480:quality==="auto"?600:720;
+      const scale=Math.min(1,maxSide/Math.max(n.videoWidth,n.videoHeight));
       const w=Math.max(1,Math.round(n.videoWidth*scale)),h=Math.max(1,Math.round(n.videoHeight*scale));
       try{
         if(mirror.width!==w||mirror.height!==h){mirror.width=w;mirror.height=h;}
@@ -505,9 +507,10 @@
         const quality=n.getVideoPlaybackQuality?.();
         decoded=quality ? quality.totalVideoFrames-quality.droppedVideoFrames : Number(n.webkitDecodedFrameCount);
       } catch {}
-      // With a working decoded-frame counter, mirror up to display refresh;
-      // the legacy clock-only path stays bounded at about 30 copies/sec.
-      if(now-lastPoll<(Number.isFinite(decoded)&&!fallbackURL?15.5:30))return;
+      // Full can follow decoded frames; Auto and Light copy at most ~30/sec.
+      // The legacy clock-only path is bounded independently.
+      const quality=getQuality(), interval=quality==="full"&&Number.isFinite(decoded)&&!fallbackURL?15.5:30;
+      if(now-lastPoll<interval)return;
       lastPoll=now;
       if(fallbackURL){
         const t=direct.currentTime;
@@ -536,7 +539,7 @@
           // to freeze motion in an obscured native Spotify panel.
           const fresh=Number.isFinite(decoded)&&decoded!==lastDecodedFrame;
           if(fresh){lastDecodedFrame=decoded;lastDecodedAt=now;}
-          if(fresh||(!Number.isFinite(decoded)||now-lastDecodedAt>=240)&&now-lastDrawAt>=30){if(draw(n))lastDrawAt=now;}
+          if((fresh&&now-lastDrawAt>=interval||(!Number.isFinite(decoded)||now-lastDecodedAt>=240)&&now-lastDrawAt>=30)){if(draw(n))lastDrawAt=now;}
         }
       }
       if(selected&&playing&&now-lastNativeAt>850){
@@ -775,7 +778,7 @@
         m.FS.writeFile("art.mp4",new Uint8Array(data.input));
         m.setTimeout(29000);
         m.exec("-nostdin","-threads","1","-i","art.mp4","-map","0:v:0","-an","-sn","-dn",
-          "-t","24","-vf","fps=12,scale=360:360:force_original_aspect_ratio=decrease:force_divisible_by=2",
+          "-t","24","-vf","scale=360:360:force_original_aspect_ratio=decrease:force_divisible_by=2","-fpsmax","30",
           "-c:v","libvpx","-threads","1","-deadline","realtime","-cpu-used","8",
           "-crf","15","-b:v","500k","-y","art.webm");
         if(m.ret!==0)throw Error("Cannot convert the album video");
@@ -822,11 +825,11 @@
     }
   }
 
-  function mountAlbumMotion(video,notify,convert=compatibleAppleArtwork){
+  function mountAlbumMotion(video,notify,convert=compatibleAppleArtwork,canConvert=()=>true){
     const resolvers={NopXx:resolveNopxx,M8TEC:resolveAppleMotion};
     const timeouts={NopXx:10500,M8TEC:18000};
     let profile="",quality=false,scanned=new Set(),activeProvider="",chosenToken="";
-    let sawFailure=false, nativeAppleURL="", blobURL="", triedCompat=false;
+    let sawFailure=false, nativeAppleURL="", blobURL="", triedCompat=false,deferredCompat="";
     const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
     let due=0,lastState="",lastTime=NaN,lastAdvance=0, playing=false, closed=false;
     function note(state){
@@ -857,6 +860,8 @@
     }
     function tryCompat(url){
       detach();triedCompat=true;
+      if(!compatCache.has(url)&&!canConvert()){deferredCompat=url;note("using-canvas");return;}
+      deferredCompat="";
       const controller=new AbortController(),version=epoch;
       attempt=controller;note("converting");
       const timeout=setTimeout(()=>controller.abort(),68000);
@@ -907,12 +912,17 @@
       const route=options.join(",");
       if(next!==key||route!==profile||(quality!==light&&!source&&!attempt)){
         detach();key=next;profile=route;quality=light;
-        scanned.clear();sawFailure=false;activeProvider="";chosenToken="";nativeAppleURL="";triedCompat=false;due=0;
+        scanned.clear();sawFailure=false;activeProvider="";chosenToken="";nativeAppleURL="";triedCompat=false;deferredCompat="";due=0;
       }
       if(!route||!key){note("off");return;}
       if(!running){if(toggled&&source)video.pause();return;}
       if(source){if(toggled){lastAdvance=now;play();}else if(now-lastAdvance>5200)failPlayback();return;}
       if(attempt)return;
+      if(deferredCompat){
+        if(canConvert())tryCompat(deferredCompat);
+        else note("using-canvas");
+        return;
+      }
       const provider=options.find(name=>!scanned.has(name));
       if(!provider){if(triedCompat&&sawFailure){note("compat-error");return;}activeProvider="";note(sawFailure?"error":"none");return;}
       if(!due){due=now+1250;note("waiting");return;}
@@ -1597,7 +1607,7 @@
         "float intensity=exp(-.5*s*s)*smoothstep(0.,.115,.5-abs(d));",
         "float edgePx=min(min(p.x,size.x-p.x),min(p.y,size.y-p.y));",
         "float core=(1.-smoothstep(.5,5.5,edgePx))*intensity*.36;",
-        "float a=clamp(gain*intensity,0.,.97); gl_FragColor=vec4(mix(colour,vec3(1.),core)*a,a); }"
+        "float feather=edgePx<10. ? mix(1.,.72,edgePx/10.) : edgePx<29. ? mix(.72,.22,(edgePx-10.)/19.) : edgePx<51. ? mix(.22,.035,(edgePx-29.)/22.) : mix(.035,0.,clamp((edgePx-51.)/34.,0.,1.)); float a=clamp(gain*intensity,0.,.97)*feather; gl_FragColor=vec4(mix(colour,vec3(1.),core)*a,a); }"
       ].join("\n"));
       program=gl.createProgram(); if(!program)throw Error("No program available");
       gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
@@ -1650,7 +1660,9 @@
   }
 
   function bezelInterval(gpu,light) {
-    return gpu ? (light?1000/60:0) : (light?1000/24:1000/30);
+    // The border travels slowly; spare the compositor and decoder even when
+    // the display can refresh faster than the moving artwork.
+    return gpu ? (light?1000/30:1000/60) : (light?1000/20:1000/30);
   }
 
   // The haze follows the same clockwise perimeter coordinates as the neon.
@@ -1677,9 +1689,9 @@
     let path, stamp=0, drawnSec=NaN, w0=0, h0=0, uri="", image="", audio=null, sequence=0, paletteSeq=0;
     let dead=false, paintNeeded=true, pos=.15, loudGlow=.45, neon=[222,222,228], targetColour=[222,222,228], coverTone=[177,132,255];
     const mixedColour=[0,0,0];
-    let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false;
+    let reportedMode="no-beat-data", nextPaint=-Infinity, priorInterval=NaN, priorLight=false,priorRenderMode=opts.renderMode;
     let speedSetting,themeSetting,accentSetting,glowSetting,pairSetting,aSetting,bSetting, colourA,colourB,heatSetting;
-    let lastHaze=-Infinity;
+    let lastHaze=-Infinity,lastHazeColour=-Infinity;
     function showLens(node,show,light){
       if(!node)return;
       if(node.hidden===show)node.hidden=!show;
@@ -1697,12 +1709,15 @@
       showLens(haze,show,light);
       showLens(artHaze,show&&art,light);
       if(!show){lastHaze=-Infinity;return;}
-      if(!force&&now-lastHaze<(light?46:28))return;
+      if(!force&&now-lastHaze<(light?66:33))return;
       lastHaze=now;
       const lap=.15+sec*edgeSweepRate(opts.neon), {x,y,angle,alpha}=heatEdgePose(lap,w0,h0);
       const colour="rgb("+neon.map(v=>Math.round(v)).join(",")+")";
-      if(haze&&!haze.hidden&&haze.style.getPropertyValue("--heat-colour")!==colour)haze.style.setProperty("--heat-colour",colour);
-      if(artHaze&&!artHaze.hidden&&artHaze.style.getPropertyValue("--heat-colour")!==colour)artHaze.style.setProperty("--heat-colour",colour);
+      if(force||now-lastHazeColour>=180){
+        lastHazeColour=now;
+        if(haze&&!haze.hidden&&haze.style.getPropertyValue("--heat-colour")!==colour)haze.style.setProperty("--heat-colour",colour);
+        if(artHaze&&!artHaze.hidden&&artHaze.style.getPropertyValue("--heat-colour")!==colour)artHaze.style.setProperty("--heat-colour",colour);
+      }
       moveLens(haze,x,y,angle,alpha*.82);
       const drift=sec*Math.PI*2/23;
       if(art)moveLens(artHaze,w0*(.54+.13*Math.sin(drift)),h0*(.51+.17*Math.cos(drift)),-8,.82);
@@ -1956,7 +1971,8 @@
       }).catch(()=>{});
     }
     function raster() {
-      const dpr=Math.min(priorLight?.66:1,window.devicePixelRatio||1,1920/w0,1080/h0);
+      const limit=priorLight?.48:opts.renderMode==="auto"?.65:.85;
+      const dpr=Math.min(limit,window.devicePixelRatio||1,1920/w0,1080/h0);
       if(gpuLive){gpu.resize(w0,h0,dpr);path=true;}
       else if(ctx){
         canvas.width=Math.round(w0*dpr);canvas.height=Math.round(h0*dpr);
@@ -2005,7 +2021,7 @@
       if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
       if(!show){paintHaze(now,false);stamp=0;paintNeeded=true;return;}
       if(!opts.heatShimmer)paintHaze(now,false);
-      if(light!==priorLight){priorLight=light;raster();}
+      if(light!==priorLight||opts.renderMode!==priorRenderMode){priorLight=light;priorRenderMode=opts.renderMode;raster();}
       updateSettings();
       // Keep the last visible position on pause, not a black preview.
       if(!live&&!paintNeeded&&sec===drawnSec){stamp=0;return;}
@@ -2043,7 +2059,7 @@
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:100,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
   const opts = { ...defaults };
   
   try {
@@ -2060,6 +2076,8 @@
       opts.canvasFrame="top";opts.canvasY=0;
     }
     opts.canvasFramingV3=true;
+    if(!saved?.performanceV2&&opts.renderMode==="full")opts.renderMode="auto";
+    opts.performanceV2=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
   } catch {}
   Object.assign(opts,lyricPrefs(opts.offset,opts.lyricWidth));
@@ -2161,7 +2179,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   object-fit:cover; object-position:center;
   transform:var(--art-drift,none);
 }
-.light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
+.light-render .pin:after { animation:none; opacity:0 }
 .stage.light-render .panel { --panel-tint:#171a2af5 }
 .stage.mini .art { transform:var(--art-drift,none) }
 .shade { position:absolute; inset:0; background:rgba(5,8,19,var(--shade,.23)) }
@@ -2195,6 +2213,8 @@ input[type=range] { cursor:pointer; min-width:0 }
      linear-gradient(to top,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to right,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px),
      linear-gradient(to left,#000 0,rgba(0,0,0,.72) 10px,rgba(0,0,0,.22) 29px,rgba(0,0,0,.035) 51px,transparent 85px);}
+/* The GPU writes its own feathered alpha; avoid a second fullscreen mask. */
+.v11-bezel[data-renderer="webgl"]{mask-image:none;will-change:opacity}
 /* Feathered light and softness only. No painted waves, dark lines, or global blur. */
 .heat-shimmer {position:absolute;top:0;left:0;width:clamp(150px,25vw,350px);height:78px;z-index:2;pointer-events:none;
   opacity:0;border-radius:50%;mask-image:radial-gradient(ellipse,#000 0%,#000b 25%,transparent 72%);
@@ -2467,7 +2487,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       <div class="heat-shimmer heat-edge" aria-hidden="true" hidden></div><div class="heat-shimmer heat-art" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow <small>preview.10</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.11</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
@@ -2584,8 +2604,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
       altState=state==="compat-ready"?"ready":state;showArt();
       const label=provider==="M8TEC"?"Apple Music":provider;
-      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,converting:"Preparing a compatible WebM on this PC…","compat-error":"Apple Music video could not play or convert · showing other artwork","compat-ready":"Animated album cover · Apple Music (WebM)",loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
-    });
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,converting:"Preparing a compatible WebM on this PC…","using-canvas":"Keeping Spotify Canvas to avoid background conversion","compat-error":"Apple Music video could not play or convert · showing other artwork","compat-ready":"Animated album cover · Apple Music (WebM)",loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
+    },compatibleAppleArtwork,()=>opts.renderMode==="full"||nativeState!=="ready");
     const localModule=mountLocalArtwork($(".local-art"),(state,ready)=>{
       localReady=ready;showArt();
       $(".local-status").textContent=({off:"Play a Spotify track to save a cover.",checking:"Checking saved cover…",none:"No video saved for this album.",saved:"Cover saved for this album.",loading:"Starting saved cover…",ready:"Animated album cover · Saved on this PC",error:"This saved MP4 did not play. Showing other artwork.",storage:"Spotify's local storage could not be opened."})[state]||"";
@@ -2597,7 +2617,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       nativeState=state;showArt();
       coverStatus.textContent=({unavailable:"Open Spotify’s Now Playing panel · showing artwork",panel:"Now Playing panel found, but no compatible Canvas video is exposed · showing artwork",loading:"Waiting for Canvas motion…",recovering:"Restarting the public Spotify Canvas video…",stalled:"Canvas stopped moving in Spotify · showing artwork",
         ready:"Spotify Canvas playing",off:"Showing original artwork"})[state];
-    },document,()=>P.data?.item?.uri||"",coverVideo);
+    },document,()=>P.data?.item?.uri||"",coverVideo,()=>activeLight?"light":opts.renderMode);
     coverVideo.classList.add("canvas-visual");
     const previouslyFocused = document.activeElement;
     document.body.appendChild(host);
@@ -2820,13 +2840,20 @@ input[type=range] { cursor:pointer; min-width:0 }
     const motionClock=makeMotionPlayhead();
     let motionTrack="", motionDuration=0, lastClockSample=-Infinity, resetMotionClock=true;
     const budget={light:false,elapsed:0,frames:0,misses:0,bad:0,good:0};
-    let lastRefresh=NaN, activeLight=false;
+    let lastRefresh=NaN, activeLight=false, cadenceAt=NaN,cadenceFrames=0,uiCadence=0;
+    const renderModeNote=$(".render-mode-note");
+    function reportPerformance(){
+      const description=opts.renderMode==="auto"?
+        ("Auto · "+(activeLight?"Light":"Balanced")):(activeLight?"Light":"Full");
+      const renderer=$(".v11-bezel")?.dataset.renderer==="webgl"?"GPU":"2D fallback";
+      const label=description+" · "+renderer+(uiCadence?" · UI refresh ~"+uiCadence+" Hz":"");
+      if(renderModeNote.textContent!==label)renderModeNote.textContent=label;
+    }
     function setPerformance(light) {
       activeLight=light;
       stage.dataset.renderMode=opts.renderMode;
       stage.classList.toggle("light-render",light);
-      $(".render-mode-note").textContent=opts.renderMode==="auto"?
-        ("Auto is using "+(light?"Light":"Full")+" effects."):((light?"Light":"Full")+" effects selected.");
+      reportPerformance();
     }
     function resetSampling() {
       lastRefresh=NaN;budget.elapsed=0;budget.frames=0;budget.misses=0;budget.bad=0;budget.good=0;
@@ -2920,8 +2947,8 @@ input[type=range] { cursor:pointer; min-width:0 }
     function changeLine(i, jump) {
       const boxStyle=opts.boxStyle;
       const animateChange = !jump && motion() && playing();
-      const positions = new Map();
-      if (animateChange) for (const box of thread.children)
+      const positions = new Map(), preciseMove=animateChange&&opts.renderMode==="full";
+      if (preciseMove) for (const box of thread.children)
         if (!box.hidden) positions.set(box.dataset.lyricIndex,box.getBoundingClientRect());
       const rows = threadRows(lines,i,opts.mode);
       cursor = i;
@@ -2943,8 +2970,12 @@ input[type=range] { cursor:pointer; min-width:0 }
         pin:box.querySelector(".route-pin")||box.querySelector(".pin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,deliveredLive:false,lastPulse:-Infinity,pulse:null};
       fit();
       if (!animateChange) return;
-      const nextRects=new Map([...thread.children].filter(node=>node!==box&&!node.hidden).map(node=>[node,node.getBoundingClientRect()]));
+      const nextRects=preciseMove?new Map([...thread.children].filter(node=>node!==box&&!node.hidden).map(node=>[node,node.getBoundingClientRect()])):null;
       for (const prior of thread.children) {
+        if(!preciseMove){
+          if(prior!==box&&!prior.hidden)animate(prior,[{transform:"translateY(.22em)"},{transform:"none"}],230,"cubic-bezier(.16,1,.3,1)");
+          continue;
+        }
         const from = positions.get(prior.dataset.lyricIndex);
         if (!from?.height || prior.hidden || prior === box) continue;
         const to = nextRects.get(prior);
@@ -3218,7 +3249,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       cancelAnimationFrame(frame); clearTimeout(idleFrame);
       if(active&&!document.hidden)frame=requestAnimationFrame(tick);
     }
-    listen(document,"visibilitychange",()=>{videoStep();bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);resetMotionClock=true;lastPoll=-Infinity;lastFrame=-Infinity;resetSampling();wakeFrame();});
+    listen(document,"visibilitychange",()=>{videoStep();bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);resetMotionClock=true;lastPoll=-Infinity;lastFrame=-Infinity;cadenceAt=NaN;cadenceFrames=0;uiCadence=0;resetSampling();wakeFrame();});
 
     function tick(now) {
       if (!active) return;
@@ -3236,6 +3267,17 @@ input[type=range] { cursor:pointer; min-width:0 }
           lastRefresh=now;
         } else if(Number.isFinite(lastRefresh))resetSampling();
         const animateNow=motion(), running=!!lastPlaying;
+        if(running&&animateNow){
+          if(!Number.isFinite(cadenceAt))cadenceAt=now;
+          else{
+            cadenceFrames++;
+            if(now-cadenceAt>=1500){
+              uiCadence=Math.round(cadenceFrames*1000/(now-cadenceAt));
+              cadenceFrames=0;cadenceAt=now;
+              if(!panel.hidden)reportPerformance();
+            }
+          }
+        }else{cadenceFrames=0;cadenceAt=NaN;uiCadence=0;}
         if(resetMotionClock||now-lastClockSample>=95||motionTrack!==track) {
           motionClock.sample(msNow(),now,running,resetMotionClock||motionTrack!==track);
           motionTrack=track;lastClockSample=now;motionDuration=total();resetMotionClock=false;
@@ -3245,7 +3287,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(now-lastFrame>=(running&&animateNow?15.5:48)){
           lastFrame=now;renderLyrics(playhead);
         }
-        if (now-lastCoverFrame>=(activeLight?32:15.5)) {
+        if (now-lastCoverFrame>=(opts.renderMode==="full"?15.5:32)) {
           updateCover(playhead);lastCoverFrame=now;
         }
       }

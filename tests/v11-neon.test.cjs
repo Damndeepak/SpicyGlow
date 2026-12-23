@@ -20,7 +20,7 @@ global.document={hidden:false};
 test("V11 retains 86 px bezels, 97 conic stops and a single asymmetric glow",()=>{
   const t=fixture();t.api.resize(1280,800);t.api.step(40,0,true,true,false,key,"");
   assert.deepEqual(t.rails,[[0,0,1280,86],[0,714,1280,86],[0,86,86,628],[1194,86,86,628]]);
-  assert.equal(t.canvas.width,1280);assert.equal(t.stops.length,97);
+  assert.equal(t.canvas.width,1088);assert.equal(t.stops.length,97);
   assert.equal(t.stops[0][1],t.stops.at(-1)[1]);
   const a=t.stops.map(([,p])=>+p.match(/,([.\d]+)\)$/)[1]);
   assert.ok(Math.max(...a)>.6 && Math.min(...a)===0);

@@ -52,3 +52,27 @@ test("Apple motion searches storefront locale, then US if needed; public fallbac
   assert.equal(calls[2].searchParams.get("url"),"https://music.apple.com/us/album/album/123456");
   assert.equal(calls[3].searchParams.get("album"),"Album");
 });
+test("compatible artwork conversion waits while Canvas is moving, then resumes if needed",async()=>{
+  const {mountAlbumMotion}=require("../spicy-glow.js");
+  const originalFetch=global.fetch;
+  let canConvert=false, conversions=0;
+  const states=[],v={hidden:true,readyState:0,mediaKeys:null,canPlayType:()=>"",addEventListener(){},removeEventListener(){},play:async()=>{},pause(){},removeAttribute(){},load(){}};
+  global.fetch=async raw=>{
+    const url=String(raw);
+    if(url.includes("itunes.apple.com/search"))return {ok:false,status:404};
+    const text=url.includes("/api/")?JSON.stringify({album:"Album",artist:"Artist",url:base}):url===base?master:variant;
+    return {ok:true,text:async()=>text};
+  };
+  const api=mountAlbumMotion(v,state=>states.push(state),async()=>{conversions++;return new Blob(["compatible"],{type:"video/webm"});},()=>canConvert);
+  const item={uri:"spotify:track:AAAAAAAAAAAAAAAAAAAAAA",metadata:{album_title:"Album",artist_name:"Artist"}};
+  try{
+    api.step(item,true,true,true,1,false,true);api.step(item,true,true,true,1300,false,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(states.at(-1),"using-canvas");assert.equal(conversions,0);
+    api.step(item,true,true,true,1600,false,true);
+    assert.equal(conversions,0);
+    canConvert=true;api.step(item,true,true,true,1800,false,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(conversions,1);assert.match(v.src,/^blob:/);
+  }finally{api.close();global.fetch=originalFetch;}
+});
