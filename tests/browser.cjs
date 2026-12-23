@@ -24,6 +24,34 @@ const { mkdirSync } = require("node:fs");
     await visible(".stage.live");
     await page.keyboard.press("Space");
     assert.equal(await page.evaluate(() => window.Spicetify.Player.isPlaying()),false);
+    // Measure the actual outgoing bounds before and at the handoff.
+    await seek(1600);
+    await visible(".bubble.in.current");
+    const handoff=await page.evaluate(async()=>{
+      const root=document.querySelector("#spicy-glow").shadowRoot;
+      const old=root.querySelector(".bubble.in.current").getBoundingClientRect();
+      window.Spicetify.Player.togglePlay();
+      const deadline=performance.now()+3000;
+      while(!root.querySelector(".bubble.out.current")&&performance.now()<deadline)
+        await new Promise(requestAnimationFrame);
+      const prior=root.querySelector(".bubble.in.prior");
+      const move=prior.getAnimations().find(a=>a.effect.getKeyframes()[0].transform);
+      const arrival=root.querySelector(".bubble.out.current").getAnimations()[0];
+      const duration=move.effect.getTiming().duration;
+      move.pause();
+      const poses=[0,1/30,.5,.99].map(f=>{
+        move.currentTime=f*duration;
+        const rect=prior.getBoundingClientRect();
+        return [rect.top-old.top,rect.width-old.width];
+      });
+      move.finish();
+      window.Spicetify.Player.togglePlay();
+      return {poses,duration,entry:arrival.effect.getTiming().duration};
+    });
+    assert.equal(handoff.duration,handoff.entry);
+    assert.ok(handoff.poses[0].every(delta=>Math.abs(delta)<1));
+    assert.ok(handoff.poses[1][0]>-5);
+    assert.ok(handoff.poses.every(([y],i,a)=>!i||y<a[i-1][0]));
     await seek(4800);
     await visible(".bubble.in.prior");
     await visible(".bubble.out.current");
@@ -114,7 +142,7 @@ const { mkdirSync } = require("node:fs");
     await page.getByText("More settings",{exact:true}).click();
     await performanceMenu.click();
     assert.equal(await page.locator(".stage").getAttribute("data-render-mode"),"auto");
-    assert.match(await page.locator(".panel header").textContent(),/preview\.11/);
+    assert.match(await page.locator(".panel header").textContent(),/preview\.13/);
     const raster=await page.locator(".v11-bezel").evaluate(el=>({width:el.width,layout:el.clientWidth,renderer:el.dataset.renderer,mask:getComputedStyle(el).maskImage}));
     assert.ok(raster.width<=Math.ceil(raster.layout*.65));
     if(raster.renderer==="webgl")assert.equal(raster.mask,"none");

@@ -132,8 +132,8 @@ test("quick bubble entrance has bounded squash, overshoot and final rest", () =>
   assert.equal(out.duration,500);
   assert.equal(map.duration,600);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.043,1\.021\)/);
-  assert.match(map.frames[1].transform,/scale\(1\.024,1\.018\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.009,1\.006\)/);
+  assert.match(map.frames[1].transform,/scale\(1\.006,1\.004\)/);
   assert.equal(out.frames.length,3);
   assert.equal(map.frames.length,3);
   const {boxWordBounce}=require("../spicy-glow.js");
@@ -234,4 +234,11 @@ test("reference word motion lifts above baseline once and settles at its origina
     assert.equal(alpha,1);assert.ok(Math.abs(x)+Math.abs(y)+Math.abs(tilt)<1e-8);assert.equal(k,1);
     assert.deepEqual(kineticPose(0,1,hero,false),[1,0,0,1,0]);
   }
+});
+
+test("Settings preview label agrees with the extension version",()=>{
+  const source=require("node:fs").readFileSync(require.resolve("../spicy-glow.js"),"utf8");
+  const version=source.match(/^\/\/ VERSION: .*-(preview\.\d+)$/m)?.[1];
+  assert.ok(version);
+  assert.ok(source.includes('SpicyGlow <small>'+version+'</small>'));
 });

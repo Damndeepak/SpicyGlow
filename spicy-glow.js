@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.12
+// VERSION: 1.5.24-preview.13
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -367,8 +367,8 @@
     const map=type==="map", side=type==="in"?-1:1;
     const limit=ms=>Math.max(0,Math.min(ms,available*.82));
     if(style==="bubble")return {duration:limit(map?600:500),easing:"linear",frames:[
-      {opacity:0,transform:"translate3d("+(side*.12)+"em,"+(map?"82%":"105%")+",0) rotate("+(map?-1:5*side)+"deg) "+(map?"scale(.87,.66)":"scale(.48,.43)"),easing:"cubic-bezier(.18,.58,.24,1)"},
-      {opacity:1,transform:map?"translate3d(0,-.045em,0) scale(1.024,1.018)":"translate3d(0,-.075em,0) scale(1.043,1.021)",offset:map?.51:.47,easing:"cubic-bezier(.30,0,.32,1)"},
+      {opacity:0,transform:"translate3d("+(side*.06)+"em,"+(map?"55%":"72%")+",0) rotate("+(map?-.5:1.4*side)+"deg) "+(map?"scale(.96,.91)":"scale(.86,.82)"),easing:"cubic-bezier(.28,.06,.24,1)"},
+      {opacity:1,transform:map?"translate3d(0,-.014em,0) scale(1.006,1.004)":"translate3d(0,-.022em,0) scale(1.009,1.006)",offset:.73,easing:"cubic-bezier(.32,0,.38,1)"},
       {opacity:1,transform:"translate3d(0,0,0) scale(1)"}
     ]};
     if(style==="slide")return {duration:limit(map?550:490),easing:"cubic-bezier(.19,.77,.25,1)",frames:[
@@ -2525,7 +2525,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       <div class="heat-shimmer heat-edge" aria-hidden="true" hidden></div><div class="heat-shimmer heat-art" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow <small>preview.11</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.13</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
@@ -2991,11 +2991,14 @@ input[type=range] { cursor:pointer; min-width:0 }
       const boxStyle=opts.boxStyle;
       const animateChange = !jump && motion() && playing();
       // Capture only at line boundaries, before replacing the thread.
-      const positions = new Map(), preciseMove=animateChange&&!activeLight;
+      const bubble=boxStyle==="bubble";
+      const positions = new Map(), preciseMove=animateChange&&(bubble||!activeLight);
       if (preciseMove) for (const box of thread.children)
         if (!box.hidden) positions.set(box.dataset.lyricIndex,box.getBoundingClientRect());
       const available=lines[i+1] && lines[i] ? lines[i+1].at-lines[i].at : Infinity;
       const rows = threadRows(lines,i,opts.mode);
+      const arrival=entrance(rows.at(-1)?.type,available,boxStyle);
+      const glide="cubic-bezier(.28,.06,.22,1)";
       // A location card starts a new exchange. Lift the outgoing stack as
       // one layer, preserving its existing geometry until the fade finishes.
       if(boxStyle==="bubble"){
@@ -3008,8 +3011,8 @@ input[type=range] { cursor:pointer; min-width:0 }
           old.setAttribute("aria-hidden","true");
           old.append(...thread.children);
           thread.after(old);
-          const exit=animate(old,[{opacity:1,translate:"0 0"},{opacity:0,translate:"0 -60%"}],
-            Math.min(240,available*.65),"cubic-bezier(.32,0,.68,1)");
+          const exit=animate(old,[{opacity:1,translate:"0 0"},{opacity:0,translate:"0 -52%"}],
+            arrival.duration*.74,glide);
           if(exit)exit.finished.then(()=>old.remove(),()=>old.remove());
           else old.remove();
         }
@@ -3041,10 +3044,34 @@ input[type=range] { cursor:pointer; min-width:0 }
         const from = positions.get(prior.dataset.lyricIndex);
         if (!from?.height || prior.hidden || prior === box) continue;
         const to = nextRects.get(prior);
+        if(bubble&&to.width&&to.height){
+          // Invert both size and position once, including the compact prior
+          // map. Use the same geometry on Light, with no per-frame reads.
+          prior.style.transformOrigin="0 0";
+          const dx=from.left-to.left,dy=from.top-to.top;
+          const sx=from.width/to.width,sy=from.height/to.height;
+          // A prior map loses its tall tile and may wrap differently.
+          // Counter the card stretch on the label while its bounds shrink.
+          const body=prior.querySelector(".mapbody");
+          if(body&&Math.abs(sy-sx)>.05){
+            body.style.transformOrigin="50% 100%";
+            const frames=Array.from({length:9},(_,j)=>{
+              const f=j/8;
+              const ratio=(sx+(1-sx)*f)/(sy+(1-sy)*f);
+              return {transform:"scaleY("+ratio+")"};
+            });
+            animate(body,frames,arrival.duration,glide);
+          }
+          animate(prior,[
+            {transform:"translate3d("+dx+"px,"+dy+"px,0) scale("+sx+","+sy+")",
+              opacity:prior.dataset.lyricIndex===String(i-1)?1:.84},
+            {transform:"translate3d(0,0,0) scale(1,1)",opacity:.84}
+          ],arrival.duration,glide);
+          continue;
+        }
         animate(prior,[{ transform:"translate("+(from.left-to.left)+"px,"+(from.bottom-to.bottom)+"px)" },
-          { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], boxStyle==="bubble"?265:boxStyle==="slide"?470:410,"cubic-bezier(.16,1,.3,1)");
+          { transform:"translateY(-.06em)",offset:.81 },{ transform:"none" }], boxStyle==="slide"?470:410,"cubic-bezier(.16,1,.3,1)");
       }
-      const arrival=entrance(type,available,boxStyle);
       box.dataset.entrance = boxStyle;
       animate(box,arrival.frames,arrival.duration,arrival.easing||"cubic-bezier(.22,.62,.26,1)");
       if (type === "map") {
