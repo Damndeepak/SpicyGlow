@@ -225,10 +225,18 @@
     const [alpha,y]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*f);
     return [alpha,0,y,1,0];
   }
+  // Match the vertical velocity on either side of each waypoint. The
+  // word slows to zero only at its crest and again at the baseline.
+  const riseCurves=[
+    "cubic-bezier(.27,.24,.65,.74)",
+    "cubic-bezier(.30,.415,.66,1)",
+    "cubic-bezier(.33,0,.67,.79)",
+    "cubic-bezier(.33,.56,.67,1)"
+  ];
   function wordRiseFrames(hero=false) {
-    return kineticStops.map(([offset,opacity,y])=>({
+    return kineticStops.map(([offset,opacity,y],i)=>({
       offset,opacity,transform:offset===1?"none":"translate3d(0,"+y+"em,0)",
-      easing:"cubic-bezier(.22,.72,.26,1)"
+      easing:riseCurves[i]||"linear"
     }));
   }
   function coverLayers(pos,enabled=true) {

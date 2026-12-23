@@ -242,3 +242,16 @@ test("Settings preview label agrees with the extension version",()=>{
   assert.ok(version);
   assert.ok(source.includes('SpicyGlow <small>'+version+'</small>'));
 });
+
+test("word rise has continuous vertical speed through the reveal and settle",()=>{
+  const frames=require("../spicy-glow.js").wordRiseFrames();
+  const y=f=>f.transform==="none"?0:Number(f.transform.split(",")[1].replace("em",""));
+  let last;
+  for(let i=0;i<frames.length-1;i++){
+    const a=frames[i],b=frames[i+1],rate=(y(b)-y(a))/(b.offset-a.offset);
+    const [x1,y1,x2,y2]=a.easing.slice(13,-1).split(",").map(Number);
+    if(i)assert.ok(Math.abs(last-rate*y1/x1)<.004);
+    last=rate*(1-y2)/(1-x2);
+  }
+  assert.equal(last,0);
+});
