@@ -69,3 +69,27 @@ test('the haze center follows the neon perimeter, inset from each edge',()=>{
  const src=require('node:fs').readFileSync(require.resolve('../spicy-glow.js'),'utf8');
  assert.match(src,/clip-exporting[^\n]*\.heat-shimmer\)\s*\{display:none/);
 });
+
+test("each word rises vertically without rotation, sideways swing or per-letter layout work",()=>{
+ const {wordRiseFrames,kineticDuration}=require('../spicy-glow.js');
+ const frames=wordRiseFrames();
+ assert.equal(frames[0].transform,'translate3d(0,0.34em,0)');
+ assert.equal(frames[0].opacity,0);
+ assert.ok(frames.every(f=>f.transform==='none'||/^translate3d\(0,-?[0-9.]+em,0\)$/.test(f.transform)));
+ assert.equal(frames.at(-1).transform,'none');
+ assert.equal(frames.at(-1).opacity,1);
+ assert.equal(kineticDuration(false,40),110);
+ const src=require('node:fs').readFileSync(require.resolve('../spicy-glow.js'),'utf8');
+ assert.doesNotMatch(src,/shapedReveal|range\.getClientRects/);
+});
+
+test("fitted moving video keeps its source geometry, static top artwork drifts gently",()=>{
+ const {coverDriftTransform}=require('../spicy-glow.js');
+ for(const mode of ['top','fit','full'])assert.equal(coverDriftTransform(2000,true,mode,true,false,1920,1080),null);
+ assert.equal(coverDriftTransform(2000,true,'full',false,false,1920,1080),null);
+ assert.equal(coverDriftTransform(2000,false,'top',false,false,1920,1080),'translate3d(0,0,0)');
+ const top=coverDriftTransform(2000,true,'top',false,false,1920,1080);
+ assert.match(top,/^scale\(1\.0\d+\)$/);
+ assert.notEqual(top,coverDriftTransform(8000,true,'top',false,false,1920,1080));
+ assert.match(coverDriftTransform(2000,true,'fill',true,false,1920,1080),/^translate3d/);
+});

@@ -70,3 +70,15 @@ test("stale video cannot be shown on a different song unless verified for that s
   f.marker=b;f.run.step(b,true,true,700);f.run.step(b,true,true,950);
   f.native.currentTime=.62;f.raf(990);assert.equal(f.mirror.hidden,false);f.run.close();assert.equal(f.events.size,0);
 });
+test("decoded frames avoid repeated mirror copies and can follow 60 FPS source cadence",()=>{
+  const f=fixture();let decoded=0;
+  f.native.getVideoPlaybackQuality=()=>({totalVideoFrames:decoded,droppedVideoFrames:0});
+  f.prime();f.native.currentTime=.017;decoded=1;f.raf(267);
+  assert.equal(f.draws.length,1);
+  f.native.currentTime=.034;f.raf(284);assert.equal(f.draws.length,1);
+  f.native.currentTime=.051;decoded=2;f.raf(301);assert.equal(f.draws.length,2);
+  f.native.currentTime=.068;decoded=3;f.raf(318);assert.equal(f.draws.length,3);
+  f.native.currentTime=.35;f.raf(600);assert.equal(f.draws.length,4);
+  f.native.currentTime=.37;f.raf(617);assert.equal(f.draws.length,4);
+  f.run.close();
+});

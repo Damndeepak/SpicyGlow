@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.9
+// VERSION: 1.5.24-preview.10
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -213,32 +213,23 @@
     return [1.25*Math.sin(t*Math.PI/27),.86*Math.sin(t*Math.PI/19),breath,breath*1.21];
   }
 
-  // Each timed occurrence owns its own spring, even when text repeats.
-  const kineticStops=[[0,0,.20,.98,0],[.28,.91,.032,1,-.07],[.52,1,-.025,1.013,0],[.78,1,0,1.002,0],[1,1,0,1,0]];
-  function kineticDuration(hero=false,gap=Infinity){return Math.min(hero?345:330,Math.max(0,gap*.9));}
+  // Each timed word gets a light upward entrance; no per-letter layout reads.
+  const kineticStops=[[0,0,.34],[.28,.84,.09],[.52,1,-.025],[.78,1,-.006],[1,1,0]];
+  function kineticDuration(hero=false,gap=Infinity){return Math.min(hero?345:330,Math.max(110,gap*.9));}
   function kineticPose(age,side=1,hero=false,enabled=true) {
     if(!enabled)return [1,0,0,1,0];
     const t=clamp(age/kineticDuration(hero),0,1);
     const j=kineticStops.findIndex(s=>s[0]>=t);
-    if(j<=0)return [0,.018*side,.20,.98,0];
+    if(j<=0)return [0,0,.34,1,0];
     const lo=kineticStops[j-1],hi=kineticStops[j],f=ease((t-lo[0])/(hi[0]-lo[0]));
-    const [a,y,k,tilt]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*f);
-    return [a,(1-ease(Math.min(t/.55,1)))*.018*side,y,k,tilt*side];
+    const [alpha,y]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*f);
+    return [alpha,0,y,1,0];
   }
-  // Clip the intact shaped text at measured grapheme edges instead of splitting its DOM.
-  function shapedReveal(ink,clusters,duration){
-    if(!ink||clusters.length<2||clusters.length>18||duration<125||!document.createRange)return null;
-    const rect=ink.getBoundingClientRect(),text=ink.firstChild;
-    if(rect.width<1||text?.nodeType!==3)return null;
-    const rtl=getComputedStyle(ink).direction==="rtl",range=document.createRange(),frames=[];
-    let length=0;
-    for(let i=0;i<clusters.length-1;i++){
-      length+=clusters[i].length;range.setStart(text,0);range.setEnd(text,length);
-      if(range.getClientRects().length!==1)return null;
-      const box=range.getBoundingClientRect(),remaining=100*clamp((rtl?box.left-rect.left:rect.right-box.right)/rect.width,0,1);
-      frames.push({offset:i/(clusters.length-1),easing:"steps(1,end)",clipPath:rtl?"inset(-12% -5% -12% "+remaining+"%)":"inset(-12% "+remaining+"% -12% -5%)"});
-    }
-    return {frames:[...frames,{clipPath:"inset(-12% -5%)"}],duration:Math.min(58,duration*.25)};
+  function wordRiseFrames(hero=false) {
+    return kineticStops.map(([offset,opacity,y])=>({
+      offset,opacity,transform:offset===1?"none":"translate3d(0,"+y+"em,0)",
+      easing:"cubic-bezier(.22,.72,.26,1)"
+    }));
   }
   function coverLayers(pos,enabled=true) {
     if (!enabled) return [0,0,1,0,0,1.21,0,0,1.18,0];
@@ -246,6 +237,20 @@
     return [2.55*wave(24),1.35*wave(19,.5),1.055+.018*wave(22),
       -4.1*wave(30,.9),-2.55*wave(24,.8),1.23+.033*wave(26),
       4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
+  }
+  // Compute only the active media layer's transform. Native video keeps its
+  // own frame rate; fitting the complete image never adds moving crop/zoom.
+  function coverDriftTransform(pos,enabled,framing,isVideo,mini,w,h) {
+    if(framing==="full" || isVideo&&(framing==="top"||framing==="fit"))return null;
+    if(!enabled)return "translate3d(0,0,0)";
+    if(framing==="top") {
+      const k=1.012+.009*Math.sin(Math.max(0,pos)/1000*Math.PI*2/22);
+      return "scale("+k.toFixed(5)+")";
+    }
+    const [x,y,scale,,,,,,,tilt]=coverLayers(pos,true);
+    if(mini&&!isVideo)return "scale("+scale.toFixed(5)+")";
+    const zoom=canvasDriftScale(w,h,x,y,tilt,scale);
+    return "translate3d("+x.toFixed(3)+"%,"+y.toFixed(3)+"%,0) rotate("+tilt.toFixed(3)+"deg) scale("+zoom.toFixed(5)+")";
   }
   function canvasFraming(mode,extra,x,y) {
     if(!["fill","fit","trim","full","top"].includes(mode))mode="fill";
@@ -441,7 +446,7 @@
     const ctx=mirror.getContext("2d",{alpha:false});
     let track="", observed=null, previous=null, selected=null, rejected=null;
     let candidateAt=0, state="", pending=null, revision=0, lastPoll=-Infinity;
-    let lastNative=NaN, lastNativeAt=0;
+    let lastNative=NaN, lastNativeAt=0,lastDecodedFrame=NaN,lastDecodedAt=0,lastDrawAt=-Infinity;
     let fallbackURL="", fallbackTried=false, fallbackAt=0, fallbackTime=NaN, fallbackTick=0, runningDirect=false;
     let enabled=false, playing=false, closed=false;
     const same=(a,b)=>!!(a&&b&&a.surface===b.surface&&a.media===b.media);
@@ -458,7 +463,7 @@
     }
     function clear(){
       stop();++revision;selected=null;mirror.hidden=true;lastPoll=-Infinity;lastNative=NaN;
-      lastNativeAt=0;fallbackTried=false;clearDirect();
+      lastNativeAt=0;lastDecodedFrame=NaN;lastDecodedAt=0;lastDrawAt=-Infinity;fallbackTried=false;clearDirect();
       if(mirror.width!==1||mirror.height!==1){mirror.width=1;mirror.height=1;}
     }
     function draw(n){
@@ -495,7 +500,14 @@
       if(!n.isConnected||n.mediaKeys||n.error||(n.currentSrc||n.srcObject)!==selected.media){
         clear();note("unavailable");return;
       }
-      if(now-lastPoll<30)return;
+      let decoded=NaN;
+      try {
+        const quality=n.getVideoPlaybackQuality?.();
+        decoded=quality ? quality.totalVideoFrames-quality.droppedVideoFrames : Number(n.webkitDecodedFrameCount);
+      } catch {}
+      // With a working decoded-frame counter, mirror up to display refresh;
+      // the legacy clock-only path stays bounded at about 30 copies/sec.
+      if(now-lastPoll<(Number.isFinite(decoded)&&!fallbackURL?15.5:30))return;
       lastPoll=now;
       if(fallbackURL){
         const t=direct.currentTime;
@@ -518,7 +530,14 @@
         if(!Number.isFinite(lastNative)||changed) {lastNative=time;lastNativeAt=now;}
         // One decoded frame is not proof of motion. Keep still art until this
         // native playback clock demonstrably advances at least once.
-        if(changed&&playing)draw(n);
+        if(changed&&playing){
+          // Media time can advance between decoded frames; avoid uploading
+          // duplicate textures. A stalled/unsupported counter is not a reason
+          // to freeze motion in an obscured native Spotify panel.
+          const fresh=Number.isFinite(decoded)&&decoded!==lastDecodedFrame;
+          if(fresh){lastDecodedFrame=decoded;lastDecodedAt=now;}
+          if(fresh||(!Number.isFinite(decoded)||now-lastDecodedAt>=240)&&now-lastDrawAt>=30){if(draw(n))lastDrawAt=now;}
+        }
       }
       if(selected&&playing&&now-lastNativeAt>850){
         mirror.hidden=true;
@@ -1681,7 +1700,9 @@
       if(!force&&now-lastHaze<(light?46:28))return;
       lastHaze=now;
       const lap=.15+sec*edgeSweepRate(opts.neon), {x,y,angle,alpha}=heatEdgePose(lap,w0,h0);
-      if(haze&&!haze.hidden)haze.style.setProperty("--heat-colour","rgb("+neon.map(v=>Math.round(v)).join(",")+")");
+      const colour="rgb("+neon.map(v=>Math.round(v)).join(",")+")";
+      if(haze&&!haze.hidden&&haze.style.getPropertyValue("--heat-colour")!==colour)haze.style.setProperty("--heat-colour",colour);
+      if(artHaze&&!artHaze.hidden&&artHaze.style.getPropertyValue("--heat-colour")!==colour)artHaze.style.setProperty("--heat-colour",colour);
       moveLens(haze,x,y,angle,alpha*.82);
       const drift=sec*Math.PI*2/23;
       if(art)moveLens(artHaze,w0*(.54+.13*Math.sin(drift)),h0*(.51+.17*Math.cos(drift)),-8,.82);
@@ -2015,7 +2036,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, entrance, kineticPose, kineticDuration, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -2105,11 +2126,11 @@ input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
 .wall { position:absolute; inset:0; overflow:hidden; background:#08090d; }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
-.cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) scale(var(--art-scale,1.024)) }
-.stage.mini .cover-video { transform:scale(var(--art-scale,1.015)) }
+.cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:var(--art-drift,none) }
+.stage.mini .cover-video { transform:var(--art-drift,none) }
 .stage .cover-video.canvas-visual {
   object-fit:cover; object-position:var(--canvas-focus-x,50%) var(--canvas-focus-y,50%); opacity:1;
-  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1))
+  transform:var(--art-drift,translate3d(0,0,0))
     translate3d(var(--canvas-pan-x,0%),var(--canvas-pan-y,0%),0) scale(var(--canvas-frame-zoom,1));
 }
 .stage[data-canvas-frame="fit"] .cover-video.canvas-visual,
@@ -2117,6 +2138,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .stage[data-canvas-frame="top"] .wall :is(.art,.cover-video.canvas-visual) {
   inset:0 0 auto; width:100%; height:auto; object-fit:contain; object-position:top center; transform:none
 }
+.stage[data-canvas-frame="top"] .wall .art {transform:var(--art-drift,none);transform-origin:50% 0}
 .stage[data-canvas-frame="top"] .wall,
 .stage[data-canvas-frame="full"] .wall.playing-cover {
   background:#182634;
@@ -2125,7 +2147,10 @@ input[type=range] { cursor:pointer; min-width:0 }
 .stage:is([data-canvas-frame="full"],[data-canvas-frame="top"]) .wall.playing-cover .shade {background:transparent}
 .stage[data-canvas-frame="full"] .wall .art {object-fit:contain;object-position:center;transform:none}
 .stage[data-canvas-frame="full"]:not(.mini) .wall {background-color:#101116}
-.wall.playing-cover .art { visibility:hidden }
+.wall.playing-cover .art { visibility:hidden;will-change:auto }
+.art:not([hidden]) {will-change:transform}
+.cover-video.canvas-visual:not([hidden]) {will-change:transform}
+.stage:is([data-canvas-frame="fit"],[data-canvas-frame="full"],[data-canvas-frame="top"]) .cover-video.canvas-visual {will-change:auto}
 .stage .wall::after {content:"";position:absolute;inset:0;pointer-events:none;opacity:0}
 .stage[data-inner-reflection="on"]:is(.wide,.live):not(.light-render,.still,.clip-exporting,[data-theme="mono"]) .wall::after {
   opacity:1;
@@ -2134,11 +2159,11 @@ input[type=range] { cursor:pointer; min-width:0 }
 }
 .art {
   object-fit:cover; object-position:center;
-  transform:translate3d(var(--art-x,0%),var(--art-y,0%),0) rotate(var(--art-rot,0deg)) scale(var(--canvas-drift-scale,1));
+  transform:var(--art-drift,none);
 }
 .light-render .pin:before,.light-render .pin:after { animation:none; opacity:0 }
 .stage.light-render .panel { --panel-tint:#171a2af5 }
-.stage.mini .art { transform:scale(var(--art-scale,1)) }
+.stage.mini .art { transform:var(--art-drift,none) }
 .shade { position:absolute; inset:0; background:rgba(5,8,19,var(--shade,.23)) }
 .stage.mini .wall { inset:23% auto auto 50%; width:calc(28 * var(--v)); height:calc(28 * var(--v)); transform:translateX(-50%); border-radius:14%; outline:1px solid #ffffff23 }
 .stage.mini .shade,.stage.mini .refraction { opacity:0 }
@@ -2179,7 +2204,14 @@ input[type=range] { cursor:pointer; min-width:0 }
   -webkit-backdrop-filter:blur(2.1px);backdrop-filter:blur(2.1px);}
 .stage:not(.live) .heat-art{display:none}
 .heat-edge[data-heat-quality="light"]{backdrop-filter:none}
-.heat-art[data-heat-quality="light"]{width:clamp(185px,34vw,425px);height:clamp(120px,28vh,220px);backdrop-filter:blur(1.35px)}
+.heat-art[data-heat-quality="light"]{width:clamp(185px,34vw,425px);height:clamp(120px,28vh,220px)}
+/* Keep the optional soft shimmer visible, but do not blur a live decoded video
+   or force expensive backdrop re-sampling on lower-powered GPUs. */
+.stage.animated-artwork .heat-shimmer,.stage.light-render .heat-shimmer,.stage[data-render-mode="auto"] .heat-shimmer{
+  -webkit-backdrop-filter:none;backdrop-filter:none;will-change:transform,opacity}
+.stage.animated-artwork .heat-art,.stage.light-render .heat-art,.stage[data-render-mode="auto"] .heat-art{
+  background:radial-gradient(ellipse,color-mix(in srgb,var(--heat-colour,#8ebaff) 10%,transparent),transparent 71%)}
+
 .conversation{z-index:4}
 .clock { position:absolute; top:8.8%; left:0; width:100%; text-align:center; text-shadow:0 .06em .3em #0003; opacity:.9; color:#ffffffde }
 .day { font-size:calc(2.64 * var(--v)); letter-spacing:-.035em; font-weight:550 }
@@ -2435,7 +2467,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       <div class="heat-shimmer heat-edge" aria-hidden="true" hidden></div><div class="heat-shimmer heat-art" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
       <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header>SpicyGlow ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.10</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
@@ -2543,7 +2575,12 @@ input[type=range] { cursor:pointer; min-width:0 }
     },$(".heat-edge"),$(".heat-art"));
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off", localReady=false;
-    const showArt=()=>wall.classList.toggle("playing-cover",nativeState==="ready"||altState==="ready"||localReady);
+    const coverVisuals=all(".wall .art,.wall .cover-video");
+    const showArt=()=>{
+      const ready=nativeState==="ready"||altState==="ready"||localReady;
+      wall.classList.toggle("playing-cover",ready);
+      stage.classList.toggle("animated-artwork",ready);
+    };
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
       altState=state==="compat-ready"?"ready":state;showArt();
       const label=provider==="M8TEC"?"Apple Music":provider;
@@ -2786,6 +2823,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     let lastRefresh=NaN, activeLight=false;
     function setPerformance(light) {
       activeLight=light;
+      stage.dataset.renderMode=opts.renderMode;
       stage.classList.toggle("light-render",light);
       $(".render-mode-note").textContent=opts.renderMode==="auto"?
         ("Auto is using "+(light?"Light":"Full")+" effects."):((light?"Light":"Full")+" effects selected.");
@@ -2794,6 +2832,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastRefresh=NaN;budget.elapsed=0;budget.frames=0;budget.misses=0;budget.bad=0;budget.good=0;
     }
     let artSerial = 0, artUrl = "", originalSource = "", lastCoverPos = NaN, lastCoverFrame = -Infinity;
+    let lastCoverVisual=null,lastCoverKey="",lastCoverTransform=null;
     let canvasWidth=0,canvasHeight=0;
     const animations = new Set();
 
@@ -2869,7 +2908,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           token.className=hero?"kinetic-word hero":"kinetic-word";
           const ink=document.createElement("span");
           ink.className="word-ink";ink.textContent=word.trim();token.append(ink);
-          kineticNodes.push({token,ink,at,index,side:index%2===0?1:-1,hero,anim:null,reveal:null});
+          kineticNodes.push({token,at,index,hero,anim:null});
           shown.append(before,token,after);
         }
         group.append(shown);
@@ -2887,7 +2926,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const rows = threadRows(lines,i,opts.mode);
       cursor = i;
       const available=lines[i+1] && lines[i] ? lines[i+1].at-lines[i].at : Infinity;
-      for(const node of kineticNodes){node.anim?.cancel();node.reveal?.cancel();}
+      for(const node of kineticNodes){node.anim?.cancel();}
       sceneMotion?.pulse?.cancel();sceneMotion=null;
       kineticNodes = []; kineticSeen=0;
       const frag = document.createDocumentFragment();
@@ -2954,14 +2993,14 @@ input[type=range] { cursor:pointer; min-width:0 }
         const snap=jump||!isPlaying;
         while(kineticSeen>count) {
           const node=kineticNodes[--kineticSeen];
-          node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;node.token.classList.remove("read");
+          node.anim?.cancel();node.anim=null;node.token.classList.remove("read");
         }
         if((snap||!moving)&&scene){
           if(scene.pulse){scene.pulse.cancel();scene.pulse=null;}
           if(jump)scene.lastPulse=-Infinity;
         }
         if(snap) for(let j=0;j<kineticSeen;j++) {
-          const node=kineticNodes[j];node.anim?.cancel();node.reveal?.cancel();node.anim=node.reveal=null;
+          const node=kineticNodes[j];node.anim?.cancel();node.anim=null;
         }
         while(kineticSeen<count) {
           const node=kineticNodes[kineticSeen++];
@@ -2969,7 +3008,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           if(!snap&&moving){
             const nextAt=kineticNodes[node.index+1]?.at??sceneEnd;
             const gap=Math.max(0,nextAt-node.at);
-            const duration=kineticDuration(node.hero,gap);
+            const duration=Math.min(kineticDuration(node.hero,gap),Math.max(0,sceneEnd-node.at));
             const elapsed=Math.max(0,relative-node.at);
             if(scene?.box){
               const window=groupedBounceWindow(kineticNodes,node.index,sceneEnd,scene.lastPulse);
@@ -2980,18 +3019,8 @@ input[type=range] { cursor:pointer; min-width:0 }
               }
             }
             if(duration<75||elapsed>=duration)continue;
-            const keyframes=[0,.20,.36,.67,1].map(offset=>{
-              const [alpha,x,y,scale,tilt]=kineticPose(offset*kineticDuration(node.hero),node.side,node.hero);
-              return {offset,opacity:offset===0?0:offset===1?1:alpha,
-                transform:offset===1?"none":"translate3d("+(x*.58)+"em,"+(y*.58)+"em,0) rotate("+(tilt*.5)+"deg) scale("+(1+(scale-1)*.56)+")"};
-            });
-            const reveal=!activeLight&&segmenter?shapedReveal(node.ink,graphemes(node.ink.textContent),duration):null;
-            node.anim=animate(node.token,keyframes,duration,"linear");
+            node.anim=animate(node.token,wordRiseFrames(node.hero),duration,"linear");
             if(node.anim)node.anim.currentTime=elapsed;
-            if(reveal&&elapsed<reveal.duration){
-              node.reveal=animate(node.ink,reveal.frames,reveal.duration,"linear");
-              if(node.reveal)node.reveal.currentTime=elapsed;
-            }
 
           }
         }
@@ -3154,16 +3183,23 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (opts.timeline) $(".duration").textContent = format(total());
     }
     function updateCover(pos,force=false) {
-      const enabled=motion() && opts.coverMotion;
-      if (!force && (!enabled || pos === lastCoverPos)) return;
-      lastCoverPos = pos;
-      const [x,y,scale,,,,,,,tilt]=coverLayers(pos,enabled);
-      wall.style.setProperty("--art-x",x.toFixed(3)+"%");
-      wall.style.setProperty("--art-y",y.toFixed(3)+"%");
-      wall.style.setProperty("--art-scale",scale.toFixed(5));
-      wall.style.setProperty("--art-rot",tilt.toFixed(3)+"deg");
-      const canvasScale=enabled?canvasDriftScale(canvasWidth,canvasHeight,x,y,tilt,scale):1;
-      wall.style.setProperty("--canvas-drift-scale",canvasScale.toFixed(5));
+      // Write one transform on the current visible media, not five inherited
+      // variables on a fullscreen ancestor each frame. Hidden art and fitted
+      // videos need no per-frame styles at all.
+      let visual=null;
+      for(let i=coverVisuals.length-1;i>=0;i--)if(!coverVisuals[i].hidden){visual=coverVisuals[i];break;}
+      if(!visual)return;
+      const isVideo=visual!==coverVisuals[0], enabled=motion()&&opts.coverMotion;
+      const key=[opts.canvasFrame,mode,enabled,canvasWidth,canvasHeight].join("|");
+      const changed=visual!==lastCoverVisual||key!==lastCoverKey;
+      if(!force&&!changed&&(!enabled||pos===lastCoverPos||lastCoverTransform===null))return;
+      lastCoverVisual=visual;lastCoverKey=key;lastCoverPos=pos;
+      const transform=coverDriftTransform(pos,enabled,opts.canvasFrame,isVideo,mode==="mini",canvasWidth,canvasHeight);
+      if(transform!==lastCoverTransform||changed||force) {
+        if(transform===null)visual.style.removeProperty("--art-drift");
+        else visual.style.setProperty("--art-drift",transform);
+      }
+      lastCoverTransform=transform;
     }
     function videoStep(){
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
@@ -3209,7 +3245,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(now-lastFrame>=(running&&animateNow?15.5:48)){
           lastFrame=now;renderLyrics(playhead);
         }
-        if (opts.coverMotion&&now-lastCoverFrame>=(activeLight?32:15.5)) {
+        if (now-lastCoverFrame>=(activeLight?32:15.5)) {
           updateCover(playhead);lastCoverFrame=now;
         }
       }
@@ -3261,7 +3297,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       updateLyricTools();
       $(".dock [data-do=clock]").setAttribute("aria-pressed", String(opts.clock));
       if (!key || key === "clock") resize();
-      if (!key || key === "reduce" || key === "coverMotion") updateCover(msNow(),true);
+      if (!key || ["reduce","coverMotion","artSource","canvasFrame","canvasZoom","canvasX","canvasY"].includes(key)) updateCover(msNow(),true);
       if(!key||key==="renderMode"){
         if(key)resetSampling();
         setPerformance(opts.renderMode==="light"||opts.renderMode==="auto"&&budget.light);
