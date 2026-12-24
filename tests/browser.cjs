@@ -142,7 +142,7 @@ const { mkdirSync } = require("node:fs");
     await page.getByText("More settings",{exact:true}).click();
     await performanceMenu.click();
     assert.equal(await page.locator(".stage").getAttribute("data-render-mode"),"auto");
-    assert.match(await page.locator(".panel header").textContent(),/preview\.13/);
+    assert.match(await page.locator(".panel header").textContent(),/preview\.14/);
     const raster=await page.locator(".v11-bezel").evaluate(el=>({width:el.width,layout:el.clientWidth,renderer:el.dataset.renderer,mask:getComputedStyle(el).maskImage}));
     assert.ok(raster.width<=Math.ceil(raster.layout*.65));
     if(raster.renderer==="webgl")assert.equal(raster.mask,"none");
@@ -267,6 +267,79 @@ const { mkdirSync } = require("node:fs");
     assert.equal(await page.locator(".seek").isVisible(),false);
     await page.keyboard.press("Control+Alt+KeyL");
     assert.equal(await page.locator("#spicy-glow").count(),0);
+    // Silent Mix Studio fixtures. Never invoke Spotify playback or mutation APIs.
+    await page.keyboard.press("Control+Alt+KeyL");
+    await visible(".mix-toggle");
+    const mix=selector=>page.locator(".mix-studio "+selector);
+    await page.locator(".mix-toggle").click();
+    await visible(".mix-studio");
+    assert.match(await mix(".mix-playlist").textContent(),/No playlist/);
+    assert.equal(await mix(".mix-open").isDisabled(),true);
+    assert.equal(await mix('[data-do="mix-load"]').isDisabled(),true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".mix-studio").isVisible(),false);
+    await page.evaluate(()=>{
+      const s=window.Spicetify;
+      const make=(letter,bpm,key)=>({uri:"spotify:track:"+letter.repeat(22),metadata:{title:letter,bpm,key}});
+      window.mixCalls=[];window.mixReads=0;
+      s.Player.data.context={uri:"spotify:playlist:"+"P".repeat(22),metadata:{context_description:"Demo playlist"}};
+      s.Player.data.item=make("A",105,"10A");
+      s.Queue={nextTracks:[{contextTrack:make("C",137,"4B")},{contextTrack:make("B",106,"11A")}]};
+      s.Platform={History:{location:{pathname:"/home"},push:path=>window.mixCalls.push(path)},
+        PlaylistAPI:{getContents:async uri=>{
+          window.mixReads++;
+          return {items:[make("A",105,"10A"),make("B",106,"11A"),make("C",137,"4B")]};
+        }}};
+    });
+    await page.locator(".mix-toggle").click();
+    assert.equal(await mix(".mix-next").textContent(),"C");
+    assert.equal(await mix(".mix-list span").first().textContent(),"B");
+    assert.equal(await page.evaluate(()=>window.mixReads),0);
+    await mix('[data-do="mix-load"]').click();
+    assert.match(await mix(".mix-status").textContent(),/Loaded playlist/);
+    await mix(".mix-compare").selectOption({label:"C"});
+    assert.match(await mix(".mix-match").textContent(),/32 BPM apart/);
+    assert.deepEqual(await page.evaluate(()=>window.mixCalls),[]);
+    await shot("mix-studio");
+    await page.evaluate(()=>{
+      window.Spicetify.Platform.PlaylistAPI.getContents=()=>new Promise(resolve=>window.finishRead=resolve);
+    });
+    await mix('[data-do="mix-load"]').click();
+    await page.keyboard.press("Escape");
+    await page.evaluate(()=>window.finishRead({items:[window.Spicetify.Player.data.item]}));
+    await page.locator(".mix-toggle").click();
+    assert.match(await mix(".mix-status").textContent(),/Queue snapshot/);
+    await page.evaluate(()=>{window.Spicetify.Platform.PlaylistAPI.getContents=async()=>{throw Error("unavailable");};});
+    await mix('[data-do="mix-load"]').click();
+    assert.match(await mix(".mix-status").textContent(),/metadata unavailable/);
+    await mix('[data-do="mix-refresh"]').click();
+
+    await mix(".mix-open").click();
+    assert.deepEqual(await page.evaluate(()=>window.mixCalls),["/playlist/"+"P".repeat(22)]);
+    assert.equal(await page.locator("#spicy-glow").count(),0);
+    await page.evaluate(()=>{
+      window.Spicetify.Platform.History.location.pathname=window.mixCalls[0];
+      const main=document.querySelector("main");
+      for(const [letter,info] of [["X","105 BPM · 10A"],["Y","106 BPM · 11A"]]){
+        const row=document.createElement("div");
+        row.dataset.testid="tracklist-row";
+        const a=document.createElement("a");a.href="/track/"+letter.repeat(22);a.textContent=letter;
+        const cell=document.createElement("span");cell.setAttribute("role","gridcell");cell.textContent=info;
+        row.append(a,cell);main.append(row);
+      }
+      const button=document.createElement("button");
+      button.textContent="Smart Reorder";button.id="native-reorder";
+      button.onclick=()=>window.mixCalls.push("unexpected");
+      document.querySelector("main").append(button);
+    });
+    await page.keyboard.press("Control+Alt+KeyL");
+    await page.locator(".mix-toggle").click();
+    assert.match(await mix(".mix-status").textContent(),/Visible playlist rows/);
+    assert.match(await mix(".mix-match").textContent(),/related keys/);
+    assert.match(await mix(".mix-native").textContent(),/Smart Reorder control detected/);
+    await mix(".mix-open").click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"native-reorder");
+    assert.equal(await page.evaluate(()=>window.mixCalls.length),1);
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");
   } finally {

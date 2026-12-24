@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.13
+// VERSION: 1.5.24-preview.14
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -2097,8 +2097,77 @@
     }};
   }
 
+  // Read-only helpers. No player commands, audio analysis or playlist writes.
+  function mixPlaylist(value){
+    if(typeof value!=="string")return "";
+    const match=value.trim().match(/^(?:spotify:playlist:|\/playlist\/|https:\/\/open\.spotify\.com\/playlist\/)([A-Za-z0-9]{22})\/?(?:[?#].*)?$/);
+    return match?.[1]||"";
+  }
+  function mixTrack(row){
+    const t=row?.contextTrack||row?.track||row?.item||row;
+    if(!spotifyTrackUri.test(t?.uri||""))return null;
+    const m=t.metadata||{}, f=t.audioFeatures||t.audio_features||m;
+    const number=(value,min,max)=>{
+      if(typeof value!=="number"&&!(typeof value==="string"&&/^\d+(?:\.\d+)?$/.test(value)))return null;
+      return Number(value)>=min&&Number(value)<=max?Number(value):null;
+    };
+    let key=String(f.camelot||m.camelot||f.key||t.key||"").trim().toUpperCase();
+    if(!/^(?:[1-9]|1[0-2])[AB]$/.test(key)){
+      const pitch=number(f.key??t.key,0,11), mode=number(f.mode??t.mode,0,1);
+      key=Number.isInteger(pitch)&&Number.isInteger(mode)
+        ? (mode?[8,3,10,5,12,7,2,9,4,11,6,1]:[5,12,7,2,9,4,11,6,1,8,3,10])[pitch]+(mode?"B":"A"):"";
+    }
+    const artist=m.artist_name||t.artists?.[0]?.name;
+    return {uri:t.uri,name:String(m.title||t.name||t.title||t.uri)+(artist?" · "+artist:""),
+      bpm:number(f.tempo??f.bpm??m.bpm??t.bpm??t.tempo,1,400),key,
+      energy:number(f.energy??t.energy,0,1)};
+  }
+  function mixPair(a,b){
+    if(!a||!b)return null;
+    const reasons=[];
+    let cost=0,weight=0;
+    if(a.bpm&&b.bpm){
+      const gap=Math.abs(a.bpm-b.bpm);
+      cost+=.55*Math.min(1,gap/(.12*a.bpm));weight+=.55;
+      reasons.push(Number(gap.toFixed(1))+" BPM apart");
+    }
+    if(a.key&&b.key){
+      const step=Math.abs(parseInt(a.key,10)-parseInt(b.key,10));
+      const near=step===0||((step===1||step===11)&&a.key.slice(-1)===b.key.slice(-1));
+      cost+=.35*(a.key===b.key?0:near?.22:1);weight+=.35;
+      reasons.push(a.key===b.key?"same key":near?"related keys":"key change");
+    }
+    if(!reasons.length)return null;
+    if(a.energy!=null&&b.energy!=null){
+      const gap=Math.abs(a.energy-b.energy);
+      cost+=.1*gap;weight+=.1;
+      reasons.push("energy Δ "+gap.toFixed(2));
+    }
+    return {cost:cost/weight+.3*(1-weight),reason:reasons.join(" · ")};
+  }
+  function mixOrder(start,tracks,limit=12){
+    if(!start)return [];
+    const remaining=new Map(tracks.filter(t=>t&&t.uri!==start.uri).map(t=>[t.uri,t]));
+    const order=[];
+    let previous=start;
+    while(remaining.size&&order.length<limit){
+      let best=null;
+      for(const track of remaining.values()){
+        const pair=mixPair(previous,track);
+        if(pair&&(!best||pair.cost<best.cost))best={track,...pair};
+      }
+      if(!best)break;
+      order.push(best);previous=best.track;remaining.delete(previous.uri);
+    }
+    return order;
+  }
+  function mixNavigate(history,id){
+    if(!/^[A-Za-z0-9]{22}$/.test(id)||typeof history?.push!=="function")return false;
+    try{return history.push("/playlist/"+id)!==false;}catch{return false;}
+  }
+
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -2354,6 +2423,26 @@ input[type=range] { cursor:pointer; min-width:0 }
 .tools,.seek,.rail { z-index:5 }
 .tools { position:absolute; top:max(12px,3.6vh); right:2.6vw; display:flex; gap:8px }
 .tools button { width:clamp(32px,4.8vmin,60px); background:#11172970 }
+.tools .mix-toggle {width:auto;aspect-ratio:auto;border-radius:24px;padding:0 14px;font-size:13px;font-weight:650}
+.stage.clip-exporting .mix-studio{display:none!important}
+.mix-studio {position:absolute;z-index:9;right:2.6vw;top:max(62px,10vh);width:min(375px,94vw);max-height:calc(90vh - 60px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  background:linear-gradient(155deg,#20273b,#111421 64%);border:1px solid #ffffff29;border-radius:20px;padding:18px;box-shadow:0 18px 60px #0006;font-size:13px;line-height:1.45;color:#dce1ee;overflow-wrap:anywhere}
+.mix-studio header,.mix-buttons {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mix-studio header {font-size:21px;color:white;font-weight:700;margin-bottom:6px}
+.mix-studio small {display:block;color:#93e6d5;font-size:10px;letter-spacing:.12em;font-weight:700}
+.mix-deck {background:#ffffff09;border:1px solid #ffffff14;border-radius:12px;margin:9px 0;padding:11px}
+.mix-deck strong,.mix-list span {display:block;color:white;font-size:14px}
+.mix-deck span,.mix-status,.mix-list li {color:#b8c4d7}
+.mix-studio button,.mix-studio select {width:auto;height:auto;aspect-ratio:auto;border:1px solid #ffffff24;background:#2a3246;border-radius:10px;padding:8px 11px;font-size:13px;color:white}
+.mix-studio button:hover {background:#43506a}
+.mix-studio button:disabled {opacity:.55;cursor:default}
+.mix-studio select {display:block;width:100%;margin:5px 0 10px}
+.mix-buttons {margin:12px 0}.mix-buttons button {flex:1}
+.mix-studio .mix-open {width:100%;background:#92efd7;color:#092e25;font-weight:700}
+.mix-studio .mix-open:hover {background:#b9ffee}
+.mix-studio details {margin:9px 0}.mix-studio summary {cursor:pointer;color:#b9d4ff}
+.mix-pair {margin-bottom:15px}.mix-native {margin:4px 0 9px}
+.mix-list {padding-left:20px}.mix-list li {margin:7px 0}
 .seek { position:absolute; display:flex; align-items:center; bottom:3.7%; left:50%; transform:translateX(-50%); width:min(56vw,720px); gap:12px; padding:8px 16px; border-radius:40px; background:#10121bdd; font-size:12px; font-variant-numeric:tabular-nums }
 .seek input { flex:1; height:4px; accent-color:white }
 .tools,.seek { transition:opacity .32s }
@@ -2531,9 +2620,29 @@ input[type=range] { cursor:pointer; min-width:0 }
 
       <div class="clip-saved-toast" role="status"></div>
       <div class="heat-shimmer heat-edge" aria-hidden="true" hidden></div><div class="heat-shimmer heat-art" aria-hidden="true" hidden></div><canvas class="v11-bezel" aria-hidden="true" hidden></canvas>
-      <div class="tools">${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
+      <aside class="mix-studio" aria-label="Mix Studio" hidden>
+        <header>Mix Studio <button data-do="mix-close" aria-label="Close Mix Studio">×</button></header>
+        <div class="mix-playlist"></div>
+        <div class="mix-deck"><small>NOW PLAYING</small><strong class="mix-current"></strong><span class="mix-a"></span></div>
+        <div class="mix-deck"><small>NEXT IN QUEUE</small><strong class="mix-next"></strong><span class="mix-b"></span></div>
+        <div class="mix-pair"></div>
+        <small>SPOTIFY PREMIUM</small>
+        <p class="mix-native"></p>
+        <button class="mix-open" data-do="mix-open">Open playlist in Spotify</button>
+        <details><summary>Mix &amp; Smart Reorder in Spotify</summary><p>On a playlist you created, choose Mix for Auto transitions. If available, choose Edit → Smart Reorder to review track order. Select a transition row online to adjust bars, volume, EQ or effects.</p>
+        <p>Suggestions only. You apply changes in Spotify.</p></details>
+        <div class="mix-buttons"><button data-do="mix-refresh">Refresh</button><button data-do="mix-load">Read playlist</button></div>
+        <p class="mix-status" role="status"></p>
+        <section class="mix-plan" hidden>
+          <label>Start with<select class="mix-start"></select></label>
+          <label>Compare next<select class="mix-compare"></select></label>
+          <p class="mix-match"></p>
+          <b>Suggested order</b><ol class="mix-list"></ol>
+        </section>
+      </aside>
+      <div class="tools"><button class="mix-toggle" data-do="mix" aria-expanded="false">Mix Studio</button>${btn("settings","Settings")}${btn("screen","Fullscreen (F)")}${btn("close","Close (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow <small>preview.13</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.14</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyrics<select data-opt="mode"><option value="mixed">Conversation + Maps</option><option value="chat">Messages</option><option value="map">Maps</option></select></label>
@@ -2924,7 +3033,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     function wake() {
       stage.classList.remove("sleep");
       clearTimeout(idle);
-      if (panel.hidden) idle = setTimeout(() => stage.classList.add("sleep"), 1750);
+      if (panel.hidden&&studio.hidden) idle = setTimeout(() => stage.classList.add("sleep"), 1750);
     }
     function resize() {
       const w = stage.clientWidth, h = stage.clientHeight;
@@ -3486,6 +3595,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       resize();
     }
     function settings(open) {
+      if(open&&!studio.hidden)showMix(false);
       panel.hidden = !open;
       $(".settings-reset-confirm").hidden = true;
       if (open) {
@@ -3511,7 +3621,141 @@ input[type=range] { cursor:pointer; min-width:0 }
       resetMotionClock=true;lastMs = -Infinity;
       lastPoll = -Infinity;
     }
+    const studio=$(".mix-studio"), mixToggle=$(".mix-toggle"), mixStart=$(".mix-start"), mixCompare=$(".mix-compare");
+    let mixId="",mixRows=[],mixRevision=0,mixFocus=null;
+    const mixText=(selector,value)=>{$(".mix-"+selector).textContent=value;};
+    const mixInfo=t=>!t?"":[t.bpm?Number(t.bpm.toFixed(1))+" BPM":"BPM unavailable",t.key||"Key unavailable",
+      t.energy==null?"":"Energy "+Math.round(100*t.energy)+"%"].filter(Boolean).join(" · ");
+    const mixReason=(a,b)=>mixPair(a,b)?.reason||"No shared BPM or key available.";
+    function mixPlan(reset){
+      const first=mixRows[mixStart.selectedIndex];
+      if(!first)return;
+      const order=mixOrder(first,mixRows);
+      if(reset){
+        mixCompare.replaceChildren(...mixRows.map(t=>new Option(t.name,t.uri)));
+        mixCompare.options[mixStart.selectedIndex].disabled=true;
+        mixCompare.value=order[0]?.track.uri||mixRows.find(t=>t!==first).uri;
+      }
+      const second=mixRows[mixCompare.selectedIndex];
+      mixText("match",mixInfo(first)+" → "+mixInfo(second)+" · "+mixReason(first,second));
+      const list=$(".mix-list");
+      list.replaceChildren();
+      if(!order.length)mixText("list","No comparable tracks. Try Spotify’s Smart Reorder.");
+      for(const {track,reason} of order){
+        const li=document.createElement("li"),name=document.createElement("span");
+        name.textContent=track.name;li.append(name,reason);list.append(li);
+      }
+    }
+    listen(mixStart,"change",()=>mixPlan(true));
+    listen(mixCompare,"change",()=>mixPlan(false));
+    function mixCandidates(rows,label,start){
+      mixRows=[...new Map(rows.filter(Boolean).map(t=>[t.uri,t])).values()];
+      $(".mix-plan").hidden=mixRows.length<2;
+      const count=mixRows.filter(t=>t.bpm||t.key).length;
+      mixText("status",label+" · "+mixRows.length+" unique tracks · "+count+" with BPM or key. "+
+        (count>1?"Up to 12 suggestions by tempo, key and available energy.":"Open Mix in Spotify to see available BPM and key, then refresh."));
+      if(mixRows.length<2)return;
+      mixStart.replaceChildren(...mixRows.map(t=>new Option(t.name,t.uri)));
+      if(mixRows.some(t=>t.uri===start))mixStart.value=start;
+      mixPlan(true);
+    }
+    function mixVisible(){
+      const rows=[];
+      for(const row of document.querySelectorAll('main [data-testid="tracklist-row"],[role="main"] [data-testid="tracklist-row"]')){
+        const link=row.querySelector('a[href^="/track/"]');
+        const match=link?.getAttribute("href").match(/^\/track\/([a-zA-Z0-9]{22})(?:[?#]|$)/);
+        if(!match||!row.getClientRects().length)continue;
+        const cells=[...row.querySelectorAll('[role="gridcell"],[data-testid*="bpm"],[data-testid*="key"]')]
+          .filter(cell=>!cell.contains(link)).flatMap(cell=>[cell.textContent.trim(),cell.getAttribute("aria-label")||""]);
+        const bpm=cells.map(c=>c.match(/^(\d{1,3}(?:\.\d+)?)\s*BPM(?:[ ·•|/]+(?:[1-9]|1[0-2])[AB])?$/i)?.[1]).find(Boolean);
+        const key=cells.map(c=>c.match(/^(?:key\s*:?\s*|\d+(?:\.\d+)?\s*BPM[ ·•|/]+)?((?:[1-9]|1[0-2])[AB])$/i)?.[1]).find(Boolean);
+        rows.push(mixTrack({uri:"spotify:track:"+match[1],name:link.textContent,bpm,key}));
+      }
+      return rows;
+    }
+    function refreshMix(){
+      if(studio.hidden)return;
+      ++mixRevision;
+      const data=P.data||{},history=S.Platform?.History;
+      const page=mixPlaylist(history?.location?.pathname||location.pathname);
+      const context=mixPlaylist(data.context?.uri||data.context_uri||data.contextUri);
+      mixId=page||context;
+      const main=page&&document.querySelector('main,[role="main"]');
+      const heading=main?.querySelector?.("h1")?.textContent?.trim();
+      const title=heading||(mixId===context&&data.context?.metadata?.context_description)||mixId;
+      mixText("playlist",mixId?(page?"Open playlist · ":"Playback playlist · ")+title:"No playlist selected. Open one you created in Spotify.");
+      const visible=page?mixVisible():[];
+      const byUri=new Map(visible.filter(Boolean).map(t=>[t.uri,t]));
+      const read=row=>{
+        const t=mixTrack(row),extra=byUri.get(t?.uri);
+        return extra?{...t,bpm:t.bpm||extra.bpm,key:t.key||extra.key}:t;
+      };
+      let queue=[];
+      try{queue=Array.from(S.Queue?.nextTracks||[]).slice(0,100).map(read);}catch{}
+      const current=read(data.item),next=queue[0];
+      mixText("current",current?.name||"Track unavailable");mixText("a",mixInfo(current));
+      mixText("next",next?.name||"Queue unavailable");mixText("b",mixInfo(next));
+      mixText("pair",current&&next?mixReason(current,next):"Refresh to check the current queue.");
+      const buttons=main?[...main.querySelectorAll('button,[role="button"]')].filter(n=>n.getClientRects().length&&!n.disabled):[];
+      const find=label=>buttons.find(n=>(n.getAttribute("aria-label")||n.textContent).trim().toLowerCase()===label);
+      mixFocus=find("smart reorder")||find("mix");
+      const canOpen=!!mixId&&(!!page||typeof history?.push==="function");
+      $(".mix-open").disabled=!canOpen;
+      mixText("open",page?"Return to Spotify playlist":"Open playlist in Spotify");
+      mixText("native",mixFocus?(find("smart reorder")?"Smart Reorder":"Mix")+" control detected. Review changes in Spotify.":
+        canOpen?"Native controls unconfirmed. Availability depends on Spotify and your account.":"Open your playlist manually in Spotify.");
+      $('[data-do="mix-load"]').disabled=!mixId||typeof S.Platform?.PlaylistAPI?.getContents!=="function";
+      if(mixId&&typeof S.Platform?.PlaylistAPI?.getContents!=="function")
+        $(".mix-native").textContent+=" Playlist reader unavailable in this build.";
+      if(visible.length>=2)mixCandidates(visible,"Visible playlist rows",current?.uri);
+      else mixCandidates([current,...queue],"Queue snapshot",current?.uri);
+    }
+    async function loadMix(){
+      const revision=++mixRevision,id=mixId;
+      const button=$('[data-do="mix-load"]');
+      button.disabled=true;$(".mix-plan").hidden=true;mixText("status","Reading playlist metadata…");
+      try{
+        const result=await S.Platform.PlaylistAPI.getContents("spotify:playlist:"+id);
+        if(revision!==mixRevision||!active)return;
+        const items=Array.isArray(result)?result:result?.items;
+        if(!Array.isArray(items)||!items.length)throw Error();
+        const known=new Map(mixRows.map(t=>[t.uri,t]));
+        const rows=items.slice(0,500).map(mixTrack).filter(Boolean).map(t=>{
+          const other=known.get(t.uri);
+          return {...t,bpm:t.bpm||other?.bpm,key:t.key||other?.key,energy:t.energy??other?.energy};
+        });
+        if(!rows.length)throw Error();
+        mixCandidates(rows,"Loaded playlist sample · up to 500",P.data?.item?.uri);
+      }catch{
+        if(revision===mixRevision&&active)mixText("status","Playlist metadata unavailable. Refresh for the queue or use Spotify’s Mix controls.");
+      }finally{if(revision===mixRevision&&active)button.disabled=false;}
+    }
+    function showMix(open){
+      if((open&&clipRecorder.busy)||open===!studio.hidden)return;
+      if(open)P.addEventListener?.("songchange",refreshMix);
+      else P.removeEventListener?.("songchange",refreshMix);
+      studio.hidden=!open;mixToggle.setAttribute("aria-expanded",String(open));
+      if(open){
+        settings(false);refreshMix();studio.scrollTop=0;
+        $('[data-do="mix-close"]').focus({preventScroll:true});
+      }else{
+        ++mixRevision;mixRows=[];mixFocus=null;mixStart.replaceChildren();mixCompare.replaceChildren();
+        $(".mix-list").replaceChildren();wake();
+      }
+    }
+    function openMix(){
+      const history=S.Platform?.History;
+      if(!mixId||studio.hidden)return;
+      const here=mixPlaylist(history?.location?.pathname||location.pathname)===mixId;
+      if(!here&&!mixNavigate(history,mixId)){
+        mixText("native","Navigation unavailable. Open the playlist manually in Spotify.");return;
+      }
+      const focus=here&&mixFocus;
+      close();
+      if(focus?.isConnected)focus.focus({preventScroll:false});
+    }
     const actions = {
+      mix:()=>showMix(studio.hidden),"mix-close":()=>showMix(false),"mix-refresh":refreshMix,"mix-load":loadMix,"mix-open":openMix,
       close, screen:fullscreen, dismiss:() => settings(false), settings:() => settings(panel.hidden),
       mini:() => view("mini"), album:() => view(mode === "wide" ? "mini" : "wide"), lyrics:() => view("live"),
       replay:() => seek(msNow() - 10000), forward:() => seek(msNow() + 10000),
@@ -3551,6 +3795,9 @@ input[type=range] { cursor:pointer; min-width:0 }
     listen(stage,"click",e => {
       const button = e.target.closest("[data-do]");
       const action = button?.dataset.do;
+      if(!studio.hidden&&!studio.contains(e.target)&&action!=="mix"){
+        showMix(false);if(!button)return;
+      }
       if (!panel.hidden && !panel.contains(e.target) && action !== "settings") {
         settings(false); if (!button) return;
       }
@@ -3563,7 +3810,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       const result = actions[action]?.();
       if (result?.catch) result.catch(() => S.showNotification?.("This control is unavailable on the current device."));
       if (panel.contains(button) && ["album","lyrics"].includes(action)) settings(false);
-      if (e.detail && action!=="import") stage.focus({preventScroll:true});
+      if (active&&studio.hidden&&e.detail && action!=="import") stage.focus({preventScroll:true});
       lastPoll = -Infinity;
     });
     listen(stage,"input",e => {
@@ -3594,7 +3841,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape") {
         e.preventDefault(); e.stopImmediatePropagation();
-        if(clipRecorder.busy)clipRecorder.abort();else if (!panel.hidden) settings(false); else close();
+        if(clipRecorder.busy)clipRecorder.abort();else if(!studio.hidden){showMix(false);mixToggle.focus();}else if (!panel.hidden) settings(false); else close();
         return;
       }
       if(clipRecorder.busy){
@@ -3603,7 +3850,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
       wake();
       if (e.key === "Tab") {
-        const available = all("button,input,select,summary,a[href]").filter(el => el.getClientRects().length && !el.disabled && !el.matches('[aria-disabled="true"]') && (panel.hidden || panel.contains(el)));
+        const available = all("button,input,select,summary,a[href]").filter(el => el.getClientRects().length && !el.disabled && !el.matches('[aria-disabled="true"]') && (panel.hidden || panel.contains(el)) && (studio.hidden||studio.contains(el)));
         const index = available.indexOf(root.activeElement), count = available.length;
         e.preventDefault(); e.stopImmediatePropagation();
         if (count) available[index < 0 ? (e.shiftKey ? count - 1 : 0) : (index + (e.shiftKey ? -1 : 1) + count) % count].focus();
@@ -3625,6 +3872,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       active = false; serial++;
       lookup?.abort(); life.abort();
       P.removeEventListener?.("songchange",update);
+      if(!studio.hidden)P.removeEventListener?.("songchange",refreshMix);
       P.removeEventListener?.("onplaypause",update);
       stopIntro(); clearTimeout(idle); clearTimeout(idleFrame); cancelAnimationFrame(frame); bezel.close(); coverModule?.close(); m8Module.close(); localModule.close();
       for (const anim of animations) anim.cancel();
