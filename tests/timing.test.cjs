@@ -129,10 +129,21 @@ test("cover drift follows playback time, with a steady reduced-motion pose", () 
 test("quick bubble entrance has bounded squash, overshoot and final rest", () => {
   const { entrance,bubbleLead } = require("../spicy-glow.js");
   const out=entrance("out",1000), map=entrance("map",1000), incoming=entrance("in",1000);
-  assert.equal(out.duration,335);
-  assert.equal(map.duration,410);
+  assert.equal(out.duration,500);
+  assert.equal(map.duration,600);
   assert.match(incoming.frames[0].transform,/translate3d\(-/);
-  assert.match(out.frames[1].transform,/scale\(1\.026,1\.043\)/);
+  assert.match(out.frames[1].transform,/scale\(1\.009,1\.006\)/);
+  assert.match(map.frames[1].transform,/scale\(1\.006,1\.004\)/);
+  assert.equal(out.frames.length,3);
+  assert.equal(map.frames.length,3);
+  const {boxWordBounce}=require("../spicy-glow.js");
+  for(const isMap of [false,true])for(const light of [false,true]){
+    const {frames}=boxWordBounce(300,isMap,light);
+    assert.equal(frames.length,3);
+    assert.equal(frames[0].scale,"1 1");
+    assert.equal(frames[2].scale,"1 1");
+    assert.ok(parseFloat(frames[1].scale)>1&&parseFloat(frames[1].scale)<=1.012);
+  }
   assert.equal(out.frames.at(-1).transform,"translate3d(0,0,0) scale(1)");
   assert.ok(entrance("out",120).duration<120);
   assert.equal(bubbleLead(100),10);
@@ -144,7 +155,7 @@ test("lyric width grows with its saved value and clamps at both ends", () => {
   const {lyricWidths}=require("../spicy-glow.js");
   assert.deepEqual(lyricWidths(42),lyricWidths(85));
   assert.deepEqual(lyricWidths(160),lyricWidths(135));
-  assert.deepEqual(lyricWidths(NaN),lyricWidths(110));
+  assert.deepEqual(lyricWidths(NaN),lyricWidths(100));
   assert.ok(lyricWidths(110).letter>lyricWidths(100).letter);
   assert.ok(lyricWidths(130).room>lyricWidths(110).room);
 });
@@ -223,4 +234,24 @@ test("reference word motion lifts above baseline once and settles at its origina
     assert.equal(alpha,1);assert.ok(Math.abs(x)+Math.abs(y)+Math.abs(tilt)<1e-8);assert.equal(k,1);
     assert.deepEqual(kineticPose(0,1,hero,false),[1,0,0,1,0]);
   }
+});
+
+test("Settings preview label agrees with the extension version",()=>{
+  const source=require("node:fs").readFileSync(require.resolve("../spicy-glow.js"),"utf8");
+  const version=source.match(/^\/\/ VERSION: .*-(preview\.\d+)$/m)?.[1];
+  assert.ok(version);
+  assert.ok(source.includes('SpicyGlow <small>'+version+'</small>'));
+});
+
+test("word rise has continuous vertical speed through the reveal and settle",()=>{
+  const frames=require("../spicy-glow.js").wordRiseFrames();
+  const y=f=>f.transform==="none"?0:Number(f.transform.split(",")[1].replace("em",""));
+  let last;
+  for(let i=0;i<frames.length-1;i++){
+    const a=frames[i],b=frames[i+1],rate=(y(b)-y(a))/(b.offset-a.offset);
+    const [x1,y1,x2,y2]=a.easing.slice(13,-1).split(",").map(Number);
+    if(i)assert.ok(Math.abs(last-rate*y1/x1)<.004);
+    last=rate*(1-y2)/(1-x2);
+  }
+  assert.equal(last,0);
 });

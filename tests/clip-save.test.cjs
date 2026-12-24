@@ -4,7 +4,7 @@ const fs=require("node:fs");
 const vm=require("node:vm");
 const src=fs.readFileSync(require("node:path").join(__dirname,"../spicy-glow.js"),"utf8");
 const wiring=src.slice(src.indexOf('    let clipURL=""'),src.indexOf('    let active = true, mode'));
-function setup({autoBlocked=false,withPickers=true}={}){
+function setup({autoBlocked=false,withPickers=true,connected=true,fullscreen=true}={}){
   const controls=new Map(),downloads=[],writes=[],requests=[];
   const selector=(name)=>{
     if(!controls.has(name)){
@@ -28,14 +28,20 @@ function setup({autoBlocked=false,withPickers=true}={}){
     showDirectoryPicker:async args=>{options.dir=args;return {name:"Downloads",queryPermission:async()=>permission,getFileHandle:async name=>file(name,"direct")}},
     showSaveFilePicker:async args=>{options.file=args;return file(args.suggestedName,"picker")}
   }:{};
+  const host={},document={listeners:{},fullscreenElement:fullscreen?host:null};
+  let shareCalls=0, captureCalls=0;
   vm.runInNewContext(wiring,{
-    $:selector,window,URL,clipFPS:require("../spicy-glow.js").clipFPS,setTimeout:()=>0,clearTimeout(){},clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
-    listen:(node,event,fn)=>{node.listeners[event]=fn;},makeClipShare:()=>({}),makeClipRecorder:args=>{rec=args;return {save(){throw Error("Test capture failed");}};},
-    stage:{},host:{},P:{},msNow:()=>0,playing:()=>true,seek(){},clipBounds:()=>[0,4500],clipTime:()=>0,total:()=>5000
+    $:selector,window,document,URL,clipFPS:require("../spicy-glow.js").clipFPS,setTimeout:()=>0,clearTimeout(){},clipFolderPreference:()=>({get:async()=>savedHandle,set:async handle=>{savedHandle=handle}}),
+    listen:(node,event,fn)=>{node.listeners[event]=fn;},makeClipShare:()=>({
+      live(){return connected;},async connect(){shareCalls++;connected=true;},
+      disconnect(){connected=false;}
+    }),makeClipRecorder:args=>{rec=args;return {save(){captureCalls++;throw Error("Test capture failed");}};},
+    stage:{},host,P:{data:{item:{uri:"spotify:track:0123456789012345678901"}}},active:true,
+    navigator:{mediaDevices:{getDisplayMedia(){}}},enterFullscreen:async()=>{document.fullscreenElement=host;return true;},msNow:()=>0,playing:()=>true,seek(){},clipBounds:()=>[0,4500],clipTime:()=>0,total:()=>5000
   });
   const blob=new Blob([Buffer.from("sample video")],{type:"video/mp4"});
   return {selector,downloads,requests,writes,options,blob,
-    setPermission(p){permission=p},setBadSize(){badSize=true},getHandle:()=>savedHandle,
+    calls:()=>[shareCalls,captureCalls],setPermission(p){permission=p},setBadSize(){badSize=true},getHandle:()=>savedHandle,
     async exportClip(){await rec.onDone(blob,0,4500,"720-vertical",60,"Test","Demo")},
     async click(name){await selector(name).listeners.click()}
   };
@@ -94,4 +100,18 @@ test("choosing Downloads after preview saves that clip and only shows success af
   await bad.click(".clip-folder");
   assert.equal(bad.selector(".clip-saved-toast").textContent,"");
   assert.match(bad.selector(".clip-status").textContent,/Could not save/);
+});
+
+test("Capture Clip only shares once and preserves consent if the picker leaves fullscreen",async()=>{
+ const app=setup({connected:false,fullscreen:false});
+ await app.click(".clip-go");
+ assert.deepEqual(app.calls(),[1,0]);
+ assert.match(app.selector(".clip-status").textContent,/Fullscreen & capture/);
+ await app.click(".clip-go");
+ assert.deepEqual(app.calls(),[1,1]);
+});
+test("Capture Clip can proceed on its first click if the picker preserves fullscreen",async()=>{
+ const app=setup({connected:false});
+ await app.click(".clip-go");
+ assert.deepEqual(app.calls(),[1,1]);
 });
