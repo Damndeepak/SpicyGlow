@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.16
+// VERSION: 1.5.24-preview.17
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -43,6 +43,73 @@
 
   // Enhanced LRC uses <mm:ss.xx> before a word. Ordinary LRC has one or
   // more [mm:ss.xx] markers per line. A trailing time is a word end.
+  // Local TTML only. No document nodes or styles enter the player.
+  function cueTime(value) {
+    const t=String(value??"").trim();
+    const offset=/^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(t);
+    if(offset)return Math.round(Number(offset[1])*({ms:1,s:1000,m:60000,h:3600000})[offset[2]]);
+    const clock=/^(?:(\d+):)?(\d{1,3}):([0-5]?\d(?:\.\d+)?)$/.exec(t);
+    if(!clock||clock[1]&&+clock[2]>=60)return NaN;
+    return Math.round(((+clock[1]||0)*3600+Number(clock[2])*60+Number(clock[3]))*1000);
+  }
+  function parseTTML(input){
+    if(/<!DOCTYPE|<!ENTITY|<\?xml-stylesheet/i.test(input))return [];
+    const xml=new DOMParser().parseFromString(input,"application/xml");
+    if(xml.documentElement.localName!=="tt"||xml.querySelector("parsererror"))return [];
+    const time=(node,key)=>cueTime(node.getAttribute(key));
+    const rows=[],backing=[];
+    const isBacking=node=>Array.from(node.attributes||[]).some(a=>a.localName==="role"&&a.value.split(/\s+/).includes("x-bg"));
+    for(const line of Array.from(xml.getElementsByTagNameNS("*","p"))){
+      const begin=time(line,"begin"),duration=time(line,"dur");
+      const parts=[],voices=[];
+      function visit(node,at,depth,until=NaN){
+        if(depth>32)throw Error("Nested too deeply");
+        if(node.nodeType===3||node.nodeType===4){
+          parts.push({at,end:until,word:node.data.replace(/\s+/g," ")});return;
+        }
+        if(node!==line&&isBacking(node)){
+          const first=node.querySelector("[begin]");
+          const start=time(node,"begin");
+          voices.push({text:node.textContent.trim(),at:Number.isFinite(start)?start:first?time(first,"begin"):begin,end:time(node,"end")});
+          return;
+        }
+        if(node.localName==="br"){parts.push({at,word:" "});return;}
+        if(node!==line&&node.localName!=="span")return;
+        const start=node===line?NaN:time(node,"begin");
+        const stop=node===line?NaN:time(node,"end");
+        for(const child of node.childNodes)visit(child,Number.isFinite(start)?start:at,depth+1,Number.isFinite(stop)?stop:until);
+      }
+      visit(line,NaN,0);
+      const at=Number.isFinite(begin)?begin:parts.find(t=>Number.isFinite(t.at))?.at;
+      if(!Number.isFinite(at))continue;
+      const tokens=[];
+      // Some exporters use absolute word clocks, others offsets from the line.
+      const relative=parts.some(t=>t.word.trim()&&t.at<at);
+      for(const part of parts){
+        const word=part.word,prev=tokens.at(-1);
+        const start=Number.isFinite(part.at)?part.at+(relative?at:0):at;
+        if(prev&&(!word.trim()||prev.at===start))prev.word+=word;
+        else if(word.trim())tokens.push({at:start,word,end:part.end+(relative?at:0)});
+      }
+      for(const voice of voices){
+        if(voice.at<at){voice.at+=at;voice.end+=at;}
+      }
+      const end=time(line,"end");
+      const text=tokens.map(t=>t.word).join("").trim();
+      if(isBacking(line)){backing.push({at,end,text});continue;}
+      rows.push({at,end:Number.isFinite(end)?end:at+duration,text,voices,
+        tokens:parts.every(t=>!t.word.trim()||Number.isFinite(t.at))?tokens:[]});
+    }
+    if(backing.length){
+      rows.sort((a,b)=>a.at-b.at);
+      for(const voice of backing){
+        const row=rows[indexAt(rows,voice.at)];
+        if(row&&!(row.end<=voice.at))row.voices.push(voice);
+      }
+    }
+    return rows;
+  }
+
   function parseLRC(input) {
     const offset = Number(input.match(/\[offset:\s*([+-]?\d+)\s*\]/i)?.[1] || 0);
     const rows = [];
@@ -131,7 +198,7 @@
       ) && r.tokens.map(t => t.word).join("").trim() === text;
       const end = r.end > r.at ? Math.min(next, r.end) : next;
       const words = timed ? r.tokens : estimate(text, r.at, Math.min(8500, end - r.at));
-      out.push({ at:r.at,end,text,words, letters:letterCues(words,end), timed: !!timed, n: count++ });
+      out.push({ at:r.at,end,text,words,...(r.voices?.length?{voices:r.voices}:{}), letters:letterCues(words,end), timed: !!timed, n: count++ });
     }
     // Anchor the sequence on the first matching phrase, even when a
     // recording includes extra vocal lines before the conversation.
@@ -2103,7 +2170,7 @@
       if(dead||(!gpuLive&&!ctx)||!path)return;
       const show=opts.neonEnabled&&opts.glow>0&&allowed&&!document.hidden&&(gpuLive||typeof ctx.createConicGradient==="function");
       if(surface.hidden!==!show)surface.hidden=!show;
-      const sampleArt=(opts.innerReflection||opts.bezelAccent==="art")&&opts.theme!=="mono"?art:"";
+      const sampleArt=(opts.mesh||opts.innerReflection||opts.bezelAccent==="art")&&opts.theme!=="mono"?art:"";
       if(next!==uri||sampleArt!==image)refreshTrack(next,sampleArt);
       if(!show){paintHaze(now,false);stamp=0;paintNeeded=true;return;}
       if(!opts.heatShimmer)paintHaze(now,false);
@@ -2211,14 +2278,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
   window.__spicyGlowV1 = true;
   const KEY = "spicyGlow.settings.v1";
   const defaults = { mode: "mixed", glow: 88, shade: 23, offset: 0, timeline: true, lyricWidth:100,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, mesh:false, karaoke:false, fileOnly:false, lrclib: false, accent: "ice", neon: "normal", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:true };
   const opts = { ...defaults };
   
   try {
@@ -2301,6 +2368,19 @@ svg { flex:none; display:block }
 button svg { width:52%; height:52%; pointer-events:none }
 input[type=range] { cursor:pointer; min-width:0 }
 .shell { position:absolute; inset:0; display:grid; place-items:center }
+.colour-mesh {display:none}
+.wall.mesh .colour-mesh {
+  display:block;position:absolute;inset:-7%;pointer-events:none;opacity:.36;
+  background:radial-gradient(ellipse at 22% 26%,var(--reflect-left,var(--album-fill,#827be8)),transparent 56%),
+    radial-gradient(ellipse at 76% 65%,var(--reflect-right,var(--album-fill,#4dd7da)),transparent 53%),
+    radial-gradient(ellipse at 40% 91%,var(--album-fill,#eb8ad3),transparent 46%);
+  animation:mesh-drift 15s ease-in-out infinite alternate;
+}
+@keyframes mesh-drift {from{transform:translate3d(-5%,3%,0)}to{transform:translate3d(5%,-4%,0)}}
+.stage.pause .wall.mesh .colour-mesh {animation-play-state:paused}
+.stage[data-theme=mono] .wall.mesh .colour-mesh {display:none}
+.kinetic-word.singing .word-ink {color:#fff5a5;text-shadow:0 1px 3px #131432,0 0 .38em #ffcf7199}
+.voice-line {display:block;font-size:.74em;font-weight:550;opacity:.83}
 .wall { position:absolute; inset:0; overflow:hidden; background:#08090d; }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:var(--art-drift,none) }
@@ -2535,7 +2615,29 @@ input[type=range] { cursor:pointer; min-width:0 }
 .panel .clip-range label {flex-wrap:wrap}
 .panel .clip-go {background:#d6e7ff;color:#101c31;font-weight:700}
 .panel .clip-go:hover {background:#fff}
-.panel .settings-group[open]>summary {color:#cbe4ff}
+/* One static glass surface per expanded card, no continuous filtering. */
+.panel:not([hidden]) {contain:paint;transform:translateZ(0)}
+.panel:not([hidden]) .settings-group {
+  border-radius:15px;border-color:#ceeaff40;
+  background:linear-gradient(162deg,#ffffff1c,transparent 58%),#ffffff05;
+  box-shadow:inset 0 1px 0 #ffffff32;
+}
+.panel:not([hidden]) .settings-group:is(:hover,:focus-within){border-color:#d9faff88}
+.panel:not([hidden]) .settings-group[open] {
+  border-color:#a2edffd6;
+  background:linear-gradient(125deg,#69e6ff29,transparent 47%,#a096ff26),#263553ed;
+  box-shadow:inset 0 1px 0 #ffffff86;
+}
+.panel:not([hidden]) .settings-group[open]>summary {
+  color:#fff;
+  background:linear-gradient(105deg,#81ebff35,transparent);
+  margin:0 -9px 6px;padding-inline:11px;border-radius:14px 14px 0 0;
+}
+.panel:not([hidden]) .settings-group[open]>summary::marker {color:#92f5ff}
+.panel .art-now {color:#abf5ff;font-weight:650}
+.stage.light-render .panel:not([hidden]) .settings-group[open] {background:#293b55;box-shadow:inset 0 1px #dfffff80}
+.stage[data-theme=mono] .panel:not([hidden]) .settings-group[open] {background:#393b43;border-color:#fffb}
+
 .panel .settings-sub summary {font-size:13px;color:#cde2ff}
 .panel small {margin:4px 0 6px}
 .panel .settings-quick {gap:0}
@@ -2663,7 +2765,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     <div class="stage" role="dialog" aria-modal="true" aria-label="SpicyGlow" tabindex="-1">
       <div class="shell">
         <div class="wall">
-          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><video class="cover-video canvas-visual m8-art" muted playsinline loop aria-hidden="true" hidden></video><video class="cover-video canvas-visual local-art" muted playsinline loop aria-hidden="true" hidden></video><div class="shade"></div>
+          <img class="art" alt="" draggable="false"><video class="cover-video" muted playsinline loop aria-hidden="true" hidden></video><canvas class="cover-video canvas-visual canvas-mirror" width="1" height="1" aria-hidden="true" hidden></canvas><video class="cover-video canvas-visual m8-art" muted playsinline loop aria-hidden="true" hidden></video><video class="cover-video canvas-visual local-art" muted playsinline loop aria-hidden="true" hidden></video><div class="colour-mesh" aria-hidden="true"></div><div class="shade"></div>
           <div class="traffic"><button data-do="close" title="Close" aria-label="Close"></button>
             <button data-do="mini" title="Small cover" aria-label="Small cover"></button>
             <button data-do="lyrics" title="Show lyrics" aria-label="Show lyrics"></button></div>
@@ -2712,7 +2814,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       </aside>
       <div class="tools"><button class="mix-toggle" data-do="mix" aria-expanded="false">Mix Studio</button><button class="settings-toggle" data-do="settings" aria-expanded="false" title="Settings (S)">Settings</button>${btn("screen","Toggle fullscreen (F)")}${btn("close","Exit SpicyGlow (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow <small>preview.16</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.17</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyric layout<select data-opt="mode"><option value="mixed">Chat &amp; maps</option><option value="chat">Chat only</option><option value="map">Maps only</option></select></label>
@@ -2722,6 +2824,8 @@ input[type=range] { cursor:pointer; min-width:0 }
           <details name="spicy-options" class="settings-group lyric-group"><summary>Lyrics &amp; timing</summary>
             <label>Line effect<select data-opt="boxStyle"><option value="bubble">Bubble</option><option value="slide">Slide</option><option value="glass">Glass</option><option value="pop">Soft Pop</option></select></label>
           ${check("lyricMotion","Show words one by one")}
+          ${check("karaoke","Highlight synced words")}
+          <small>Uses supplied word or syllable timing. Shows marked backing vocals in TTML.</small>
             <label>Lyric width <output class="width-value"></output><input type="range" min="85" max="135" step="1" aria-label="Lyric width" data-opt="lyricWidth"></label>
             <label>Lyric timing <output class="sync-value"></output><input aria-label="Lyric timing" type="range" min="-2500" max="2500" step="50" data-opt="offset"></label>
             <small>Move left for later lyrics or right for earlier. Save timing and width below.</small>
@@ -2730,21 +2834,26 @@ input[type=range] { cursor:pointer; min-width:0 }
               <button type="button" data-do="clear-song-lyrics" hidden>Use default for this song</button></footer>
             <small class="song-lyrics-status" role="status"></small>
             <details class="settings-sub lyric-files"><summary>Find or import lyrics</summary>
+          ${check("fileOnly","Use local lyrics only")}
+          <small>Skip online lyric searches. Open a file for each song.</small>
           ${check("lrclib","Look up missing lyrics on LRCLIB")}
           <small>When enabled, sends title, artist, album and duration to lrclib.net for online tracks.</small>
           <small class="source" role="status"></small>
           <footer><button data-do="import">Open lyrics file</button><button data-do="reload">Reload lyrics</button></footer>
-          <small>Choose a timed .lrc, .elrc or .txt file.</small>
-          <input class="file" type="file" accept=".lrc,.elrc,.txt" hidden>
+          <small>Choose a timed .lrc, .elrc, .ttml or .txt file. Recent lyrics stay in memory until you close SpicyGlow.</small>
+          <input class="file" type="file" accept=".lrc,.elrc,.ttml,.txt" hidden>
         </details>
           </details>
           <details name="spicy-options" class="settings-group"><summary>Cover art</summary>
+            <small class="art-now" role="status"></small>
             <label>Background<select data-opt="artSource"><option value="spotify">Video if available</option><option value="photo">Still image</option></select></label>
           <label class="canvas-frame-control">Video fit<select data-opt="canvasFrame"><option value="top">Keep top</option><option value="fill">Fill screen</option><option value="full">Full video + colour</option><option value="fit">Fit whole video</option><option value="trim">Crop edges</option></select></label>
           <label class="canvas-frame-detail">Extra zoom <output class="canvas-zoom-value"></output><input type="range" aria-label="Canvas extra zoom" min="0" max="100" data-opt="canvasZoom"></label>
           <label class="canvas-frame-detail">Move sideways<input type="range" aria-label="Canvas horizontal framing" min="0" max="100" data-opt="canvasX"></label>
           <label class="canvas-frame-detail">Move up or down<input type="range" aria-label="Canvas vertical framing" min="0" max="100" data-opt="canvasY"></label>
             <label>Darken cover<input type="range" min="0" max="85" data-opt="shade"></label>
+          ${check("mesh","Drifting cover colours")}
+          <small>Blend a soft colour mesh over the cover. Pauses with playback.</small>
           ${check("intro","Fade in the cover")}${check("coverMotion","Gently move the cover")}${check("innerReflection","Show soft reflections")}
           <details class="settings-sub"><summary>Cover videos &amp; privacy</summary>
             <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
@@ -2829,7 +2938,13 @@ input[type=range] { cursor:pointer; min-width:0 }
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
     let nativeState="off", altState="off", localReady=false;
     const coverVisuals=all(".wall .art,.wall .cover-video");
+    function reportArt(){
+      const text=localReady?"Saved video on this PC":altState==="ready"?"Apple Music animated cover":nativeState==="ready"?"Spotify Canvas":"Still cover";
+      const target=$(".art-now");
+      if(target.textContent!==text)target.textContent=text;
+    }
     const showArt=()=>{
+      if(!panel.hidden)reportArt();
       const ready=nativeState==="ready"||altState==="ready"||localReady;
       wall.classList.toggle("playing-cover",ready);
       stage.classList.toggle("animated-artwork",ready);
@@ -3182,6 +3297,14 @@ input[type=range] { cursor:pointer; min-width:0 }
         }
         group.append(shown);
         phrase.append(group);
+        if(opts.karaoke&&line.voices?.length){
+          for(const voice of line.voices){
+            const el=document.createElement("span");
+            el.className="voice-line";el.textContent=voice.text;el.style.visibility="hidden";
+            phrase.append(el);
+          }
+          phrase.setAttribute("aria-label",[line.text,...line.voices.map(v=>v.text)].join(" "));
+        }
       }
       return box;
     }
@@ -3230,7 +3353,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       thread.replaceChildren(frag);
       if (!rows.length) return;
       const box = thread.lastElementChild, { type } = rows.at(-1);
-      sceneMotion={box,map:type==="map",route:box.querySelector(".route-run"),dot:box.querySelector(".route-dot"),
+      sceneMotion={box,voices:opts.karaoke&&lines[i]?.voices?box.querySelectorAll(".voice-line"):null,map:type==="map",route:box.querySelector(".route-run"),dot:box.querySelector(".route-dot"),
         pin:box.querySelector(".route-pin")||box.querySelector(".pin"),delivered:box.querySelector(".delivered"),lastRoute:-Infinity,deliveredLive:false,lastPulse:-Infinity,pulse:null};
       fit();
       if (!animateChange) return;
@@ -3311,6 +3434,17 @@ input[type=range] { cursor:pointer; min-width:0 }
           if(visible!==scene.deliveredLive){scene.delivered.hidden=!visible;scene.deliveredLive=visible;}
         }
         const count=moving?indexAt(kineticNodes,relative)+1:kineticNodes.length;
+        if(opts.karaoke&&scene){
+          const idx=moving?count-1:indexAt(kineticNodes,time);
+          const active=line.timed&&time<sceneEnd&&!(line.words[idx]?.end<=time)?kineticNodes[idx]?.token:null;
+          if(active!==scene.singing){
+            scene.singing?.classList.remove("singing");active?.classList.add("singing");scene.singing=active;
+          }
+          scene.voices?.forEach((el,i)=>{
+            const v=line.voices[i],visible=time>=v.at&&time<(Number.isFinite(v.end)?v.end:sceneEnd);
+            if(visible!==el.live){el.live=visible;el.style.visibility=visible?"visible":"hidden";}
+          });
+        }
         const snap=jump||!isPlaying;
         while(kineticSeen>count) {
           const node=kineticNodes[--kineticSeen];
@@ -3354,6 +3488,9 @@ input[type=range] { cursor:pointer; min-width:0 }
       $(".source").textContent = message;
       $(".fallback small").textContent = message;
     }
+    // Keep a small, mount-local cache. Never prefetch the queue or persist lyric text.
+    const lyricCache=new Map();
+    const lyricIdentity=()=>JSON.stringify([P.data?.item?.metadata?.title,P.data?.item?.metadata?.artist_name,total()]);
     function setRows(rows, provider) {
       lines = timeline(rows, total());
       if (!lines.some(l => !l.rest)) lines = [];
@@ -3361,6 +3498,11 @@ input[type=range] { cursor:pointer; min-width:0 }
       cursor = -2;
       thread.replaceChildren();
       source = lines.length ? provider : "";
+      if(track&&source&&rows.length<=1500){
+        lyricCache.delete(track);
+        if(lyricCache.size>=6)lyricCache.delete(lyricCache.keys().next().value);
+        lyricCache.set(track,{rows,provider,identity:lyricIdentity(),lookup:opts.lrclib});
+      }
       $(".fallback").hidden = !!lines.length;
       const exact = lines.filter(l => l.timed).length;
       const count = lines.filter(l => !l.rest).length;
@@ -3465,8 +3607,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       for (const a of all(".title")) a.textContent = meta.title || item?.name || "SpicyGlow";
       for (const a of all(".artist")) a.textContent = meta.artist_name || meta.album_artist_name || "";
       cover(meta);
+      const cached=!force&&lyricCache.get(uri);
+      if(cached&&cached.identity===lyricIdentity()&&(cached.provider.startsWith("Local ")||!opts.fileOnly&&cached.lookup===opts.lrclib)){
+        if(different)apply("songLyrics");
+        setRows(cached.rows,cached.provider);
+        return;
+      }
+      lyricCache.delete(uri);
       setRows([], "Finding synced lyrics…");
       if(different)apply("songLyrics");
+      if(opts.fileOnly){setRows([],"Local only · Open an LRC or TTML file");return;}
       onlineLyrics(id, meta, token, lookup.signal);
     }
 
@@ -3474,14 +3624,16 @@ input[type=range] { cursor:pointer; min-width:0 }
       const el = $(".file"), file = el.files[0], uri = pendingFileTrack;
       el.value = "";
       if (!file || uri !== track) return;
-      if (file.size > 512000) { note("Choose an LRC smaller than 500 KB"); return; }
+      if (file.size > 512000) { note("Choose a lyrics file smaller than 500 KB"); return; }
       try {
-        const rows = parseLRC(await file.text());
-        if (!active || track !== uri) return;
+        const token=serial,text=await file.text();
+        if(!active||token!==serial||track!==uri||currentID()!==uri)return;
+        const ttml=/\.ttml$/i.test(file.name);
+        const rows=ttml?parseTTML(text):parseLRC(text);
         if (!timeline(rows,total()).some(l => !l.rest)) { note("No timestamped lyrics in this file"); return; }
         ++serial;
         lookup?.abort();
-        setRows(rows,"Local LRC");
+        setRows(rows,ttml?"Local TTML":"Local LRC");
         view("live");
         settings(false);
       } catch { note("Could not read this file"); }
@@ -3603,6 +3755,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       try { localStorage.setItem(KEY, JSON.stringify(opts)); return true; } catch { return false; }
     }
     function apply(key) {
+      if(!key||key==="mesh")wall.classList.toggle("mesh",opts.mesh);
       if(!key||["artSource","canvasFrame","canvasZoom","canvasX","canvasY"].includes(key)){
         const frame=canvasFraming(opts.canvasFrame,opts.canvasZoom,opts.canvasX,opts.canvasY);
         stage.dataset.canvasFrame=frame.mode;
@@ -3650,13 +3803,17 @@ input[type=range] { cursor:pointer; min-width:0 }
         if(key)resetSampling();
         setPerformance(opts.renderMode==="light"||opts.renderMode==="auto"&&budget.light);
       }
-      if (!key || ["mode","offset","songLyrics","reduce","lyricMotion"].includes(key)) {
+      if (!key || ["mode","offset","songLyrics","reduce","lyricMotion","karaoke"].includes(key)) {
         cursor = -2;
         renderLyrics(msNow());
       }
       if (!motion()) for (const a of animations) a.cancel();
       if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback" || key==="nopxxFallback") videoStep();
-      if (key === "lrclib" && source !== "Local LRC") syncTrack(true);
+      if(!key||key==="fileOnly"){
+        $('[data-opt="lrclib"]').disabled=opts.fileOnly;
+        $('[data-do="reload"]').disabled=opts.fileOnly;
+      }
+      if((key==="fileOnly"||key==="lrclib"&&!opts.fileOnly)&&!source.startsWith("Local "))syncTrack(true);
       if(!key||["reduce","renderMode","theme","innerReflection","neon","neonEnabled","heatShimmer","glow","bezelAccent","neonPair","neonA","neonB"].includes(key)){bezel.step(performance.now(),msNow()/1000,playing(),motion(),activeLight,track,artUrl);wakeFrame();}
     }
     function stopIntro() { clearTimeout(delay1); clearTimeout(delay2); }
@@ -3690,6 +3847,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     function settings(open) {
       if(open&&!studio.hidden)showMix(false);
       panel.hidden = !open;
+      if(open)reportArt();
       $(".settings-toggle").setAttribute("aria-expanded",String(open));
       $(".settings-reset-confirm").hidden = true;
       if (open) {
@@ -3897,7 +4055,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       "reset-cancel":() => { $(".settings-reset-confirm").hidden = true; },
       reset:() => {
         $(".settings-reset-confirm").hidden = true;
-        const retry = opts.lrclib && source !== "Local LRC";
+        const retry = (opts.lrclib||opts.fileOnly)&&!source.startsWith("Local ");
         lyricDraft=null; Object.assign(opts,defaults); apply(); save(); if (retry) syncTrack(true);
       }
     };
@@ -3988,7 +4146,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!active) return;
       clipRecorder.dispose();clipShare.disconnect();clearClip();clearTimeout(clipToastTimer);
       active = false; serial++;
-      invalidateMix();lookup?.abort(); life.abort();releaseProbe();
+      lyricCache.clear();invalidateMix();lookup?.abort(); life.abort();releaseProbe();
       P.removeEventListener?.("songchange",update);
       if(!studio.hidden)P.removeEventListener?.("songchange",refreshMix);
       P.removeEventListener?.("onplaypause",update);
