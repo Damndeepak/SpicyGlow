@@ -171,7 +171,7 @@ const { mkdirSync } = require("node:fs");
     await toggleGroup("Playback details");
     await visible(".render-mode-note");
     assert.equal(await page.locator(".stage").getAttribute("data-render-mode"),"auto");
-    assert.match(await page.locator(".panel header").textContent(),/preview\.15/);
+    assert.match(await page.locator(".panel header").textContent(),/preview\.16/);
     const raster=await page.locator(".v11-bezel").evaluate(el=>({width:el.width,layout:el.clientWidth,renderer:el.dataset.renderer,mask:getComputedStyle(el).maskImage}));
     assert.ok(raster.width<=Math.ceil(raster.layout*.65));
     if(raster.renderer==="webgl")assert.equal(raster.mask,"none");
@@ -366,6 +366,13 @@ const { mkdirSync } = require("node:fs");
     await page.evaluate(()=>window.finishRead({items:[window.Spicetify.Player.data.item]}));
     await page.locator(".mix-toggle").click();
     assert.match(await mix(".mix-status").textContent(),/Queue snapshot/);
+    await page.evaluate(()=>{
+      const later=window.setTimeout;
+      window.setTimeout=(fn,delay,...args)=>later(fn,delay===12000?1:delay,...args);
+    });
+    await mix('[data-do="mix-load"]').click();
+    await mix(".mix-status").filter({hasText:"Can’t load song details"}).waitFor({timeout:1500});
+    assert.equal(await mix('[data-do="mix-load"]').isEnabled(),true);
     await page.evaluate(()=>{window.Spicetify.Platform.PlaylistAPI.getContents=async()=>{throw Error("unavailable");};});
     await mix('[data-do="mix-load"]').click();
     assert.match(await mix(".mix-status").textContent(),/Can’t load song details/);
@@ -397,6 +404,43 @@ const { mkdirSync } = require("node:fs");
     await mix(".mix-open").click();
     assert.equal(await page.evaluate(()=>document.activeElement.id),"native-reorder");
     assert.equal(await page.evaluate(()=>window.mixCalls.length),1);
+    assert.deepEqual(errors,[]);
+    // Simulate an unresponsive provider while remounting via the player shortcut.
+    const cleanup=await page.evaluate(async () => {
+      const s=window.Spicetify,p=s.Player, timers=new Set(), listeners=new Map();
+      let reads=0,requests=0;
+      const add=p.addEventListener,remove=p.removeEventListener;
+      p.addEventListener=(name,fn)=>{
+        if(!listeners.has(name))listeners.set(name,new Set());
+        listeners.get(name).add(fn);add(name,fn);
+      };
+      p.removeEventListener=(name,fn)=>{listeners.get(name)?.delete(fn);remove(name,fn);};
+      Object.defineProperty(s,"Queue",{configurable:true,get(){reads++;return {};}});
+      s.CosmosAsync.get=()=>{requests++;return new Promise(()=>{});};
+      const later=window.setTimeout,clear=window.clearTimeout;
+      window.setTimeout=(fn,delay,...args)=>{
+        const id=later(fn,delay,...args);
+        if(delay===5800)timers.add(id);
+        return id;
+      };
+      window.clearTimeout=id=>{timers.delete(id);clear(id);};
+      const toggle=()=>window.dispatchEvent(new KeyboardEvent("keydown",{ctrlKey:true,altKey:true,code:"KeyL",key:"l"}));
+      for(let i=0;i<12;i++){
+        toggle();
+        if(!document.querySelector("#spicy-glow"))throw Error("Failed to open player");
+        p.data.item={uri:"spotify:track:"+String(i+1).padStart(22,"0"),metadata:{title:"Fixture"}};
+        for(const fn of listeners.get("songchange"))fn();
+        for(const value of [true,false]){
+          Object.defineProperty(document,"hidden",{value,configurable:true});
+          document.dispatchEvent(new Event("visibilitychange"));
+        }
+        toggle();
+        if(document.querySelector("#spicy-glow"))throw Error("Failed to close player");
+        await new Promise(resolve=>later(resolve,0));
+      }
+      return {requests,reads,pending:timers.size,listeners:[...listeners.values()].reduce((n,set)=>n+set.size,0)};
+    });
+    assert.deepEqual(cleanup,{requests:24,reads:0,pending:0,listeners:0});
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");
   } finally {

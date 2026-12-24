@@ -1,7 +1,7 @@
 // NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.15
+// VERSION: 1.5.24-preview.16
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -576,6 +576,7 @@
       if(uri!==track){
         previous=selected||observed||previous;observed=null;rejected=null;track=uri;clear();
       }
+      if(playing&&!isPlaying)++revision; // pause can reject an earlier play() after resume
       const resumed=isPlaying&&!playing;enabled=on;playing=isPlaying;
       if(!on){clear();observed=null;note("off");return;}
       if(!ctx){note("unavailable");return;}
@@ -598,7 +599,12 @@
       }
       if(resumed){
         lastNativeAt=now;fallbackAt=now;fallbackTick=now;
-        if(fallbackURL){Promise.resolve(direct.play()).catch(()=>{mirror.hidden=true;clearDirect();note("stalled");});}
+        if(fallbackURL){
+          const id=revision,url=fallbackURL;
+          Promise.resolve(direct.play()).catch(()=>{
+            if(id===revision&&url===fallbackURL&&playing){mirror.hidden=true;clearDirect();note("stalled");}
+          });
+        }
       }
       if(playing){poll(now);schedule();}
       else {stop();if(fallbackURL)direct.pause();}
@@ -1257,7 +1263,27 @@
       try{await finishPhoneClip(controller.signal);}
       finally{busy=false;controller=null;}
     }
-    const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    // An obscured window can stop producing frames, and play() may stay
+    // pending indefinitely if the shared surface disappears.
+    function captureWait(signal,start,message){
+      return new Promise((resolve,reject)=>{
+        let frame,timer,settled=false;
+        const finish=error=>{
+          if(settled)return;
+          settled=true;
+          clearTimeout(timer);
+          if(frame!=null)cancelAnimationFrame(frame);
+          signal.removeEventListener("abort",abort);
+          if(error)reject(error);else resolve();
+        };
+        const abort=()=>finish(Error("Clip cancelled."));
+        if(signal.aborted)return abort();
+        signal.addEventListener("abort",abort,{once:true});
+        timer=setTimeout(()=>finish(Error(message)),5000);
+        if(start)Promise.resolve().then(()=>{if(!settled)return start();}).then(()=>finish(),error=>finish(error||Error(message)));
+        else frame=requestAnimationFrame(()=>finish());
+      });
+    }
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     async function waitFor(check,ms,signal,message){
       const until=performance.now()+ms;
@@ -1269,7 +1295,7 @@
       throw Error(message);
     }
     async function save({start,end,quality,fps,format,title}){
-      if(busy)return;
+      if(busy||disposed)return;
       const input=share.live();
       if(!input){status("Connect Spotify window first. Sharing permission is reused for this session.");return;}
       if(typeof MediaRecorder!=="function"||typeof HTMLCanvasElement.prototype.captureStream!=="function"){
@@ -1288,7 +1314,7 @@
       busy=true;
       const  cancel=new AbortController(),signal=cancel.signal;
       controller=cancel;
-      let output,video,canvas,rec,raf=0,videoCb=null,started=false,sourceLost=null,stopCadence=()=>{},captureTrack,oldHint;
+      let output,video,canvas,rec,raf=0,videoCb=null,started=false,first,sourceLost=null,stopCadence=()=>{},captureTrack,oldHint;
       let wasPlaying=false,initialPosition=0,preview=false,captured=null,detail="",sourceRegion,delivery={quality,fps};
       const original=()=>currentTrack()===trackID;
       const check=()=>{
@@ -1300,7 +1326,7 @@
       try{
         status("Preparing capture from the connected Spotify window…");
         check();
-        const first=input.getVideoTracks()[0];
+        first=input.getVideoTracks()[0];
         if(freshFrames){captureTrack=first;oldHint=first.contentHint;try{first.contentHint="motion";}catch{}}
         sourceLost=()=>cancel.abort();
         first.addEventListener("ended",sourceLost,{once:true});
@@ -1309,7 +1335,7 @@
           freshFrames=false;delivery={...safePhoneDelivery(quality),fallback:true};fps=30;
         }
         video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([first]);
-        await video.play();
+        await captureWait(signal,()=>video.play(),"The shared video did not start.");
         await waitFor(()=>video.videoWidth>0,3000,signal,"The shared window did not provide video.");
         check();
         initialPosition=progress();wasPlaying=playing();preview=true;enter(quality.endsWith("vertical"));
@@ -1336,11 +1362,11 @@
         marker.hidden=true;
         if(freshFrames)stopCadence=wakeCaptureFrames(cadenceMarker,signal);
         // Capture pipelines can have a queued frame; allow it to refresh before recording.
-        await sleep(200);
+        await sleep(200);check();
         if(playing())await toggle();
-        seek(start);
+        check();seek(start);
         await waitFor(()=>original()&&!playing()&&Math.abs(progress()-start)<160,4500,signal,"Spotify did not seek to the start time.");
-        await nextFrame();await nextFrame();
+        for(let i=0;i<2;i++)await captureWait(signal,null,"The shared window stopped updating.");
         check();
         const rect=stage.getBoundingClientRect();
         const origin=clipRegion(video.videoWidth,video.videoHeight,innerWidth,innerHeight,rect);
@@ -1441,7 +1467,7 @@
         if(videoCb!==null)video.cancelVideoFrameCallback?.(videoCb);
 
         if(rec&&rec.state!=="inactive")try{rec.stop();}catch{}
-        if(sourceLost)input.getVideoTracks()[0]?.removeEventListener("ended",sourceLost);
+        if(sourceLost)first.removeEventListener("ended",sourceLost);
         for(const track of output?.getTracks?.()||[])track.stop();
         if(video){video.pause();video.srcObject=null;}
         if(canvas){canvas.width=1;canvas.height=1;}
@@ -1450,7 +1476,7 @@
           if(original()){
             try{
               if(playing()!==wasPlaying)await toggle();
-              if(started||Math.abs(progress()-initialPosition)>160)seek(initialPosition);
+              if(original()&&(started||Math.abs(progress()-initialPosition)>160))seek(initialPosition);
             }catch{}
           }
           leave();
@@ -1565,7 +1591,7 @@
         running=playing;on=enabled;
         if(!enabled){if(url){detach();say("saved");}return false;}
         if(!blob)return false;
-        if(!playing){if(url)video.pause();clearTimeout(playbackTimer);return ready;}
+        if(!playing){if(url&&!video.paused)video.pause();clearTimeout(playbackTimer);return ready;}
         if(!url||started){
           if(!url){url=urls.createObjectURL(blob);video.muted=true;video.loop=true;video.src=url;say("loading");}
           const source=url;
@@ -1602,7 +1628,17 @@
   }
   function makeV11GL(canvas) {
     let gl, program, vertices, vs, fs;
-    const dispose=()=>{ if(!gl)return; if(vertices)gl.deleteBuffer(vertices);if(program)gl.deleteProgram(program); if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs); };
+    const dispose=()=>{
+      if(!gl)return;
+      if(vertices)gl.deleteBuffer(vertices);
+      if(program)gl.deleteProgram(program);
+      if(vs)gl.deleteShader(vs);
+      if(fs)gl.deleteShader(fs);
+      // The canvas is private to this mount. Release its drawing buffer
+      // immediately instead of waiting for Chromium to evict old contexts.
+      try{gl.getExtension?.("WEBGL_lose_context")?.loseContext();}catch{}
+      gl=null;
+    };
     try {
       gl=canvas.getContext("webgl",{alpha:true,antialias:false,depth:false,stencil:false,
         premultipliedAlpha:true,preserveDrawingBuffer:false,failIfMajorPerformanceCaveat:true});
@@ -1825,13 +1861,16 @@
       }
       return out;
     }
+    let cancelSample=null;
     function sampleCover(src) {
       return new Promise(resolve=>{
         if(typeof Image !== 'function') {resolve(null);return;}
         const im=new Image();
         let ended=false; const timer=setTimeout(()=>finish(null),1700);
+        cancelSample=()=>{finish(null);im.removeAttribute("src");};
         function finish(result) {
           if(ended)return;
+          cancelSample=null;
           ended=true;clearTimeout(timer);im.onload=im.onerror=null;resolve(result);
         }
         im.crossOrigin='anonymous';
@@ -1956,6 +1995,7 @@
       }
     }
     function refreshTrack(next, art) {
+      cancelSample?.();
       if (next!==uri) {
         uri=next; audio=null; pos=.15; loudGlow=.45; paintNeeded=true;
         coverTone=[177,132,255]; image=""; ++paletteSeq;onPalette(null);
@@ -2092,8 +2132,12 @@
 
     }
     return {resize,step,close(){
-      dead=true;++sequence;++paletteSeq;
-      if(gpuLive){gpuCanvas.removeEventListener("webglcontextlost",fallBack);gpu.close();}
+      if(dead)return;
+      dead=true;++sequence;++paletteSeq;cancelSample?.();
+      if(gpuLive)gpuCanvas.removeEventListener("webglcontextlost",fallBack);
+      gpu?.close();
+      if(ctx){canvas.width=1;canvas.height=1;}
+      path=null;ctx=null;audio=null;cache.clear();palettes.clear();
     }};
   }
 
@@ -2167,7 +2211,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1) return;
@@ -2668,7 +2712,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       </aside>
       <div class="tools"><button class="mix-toggle" data-do="mix" aria-expanded="false">Mix Studio</button><button class="settings-toggle" data-do="settings" aria-expanded="false" title="Settings (S)">Settings</button>${btn("screen","Toggle fullscreen (F)")}${btn("close","Exit SpicyGlow (Esc)")}</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow <small>preview.15</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>preview.16</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyric layout<select data-opt="mode"><option value="mixed">Chat &amp; maps</option><option value="chat">Chat only</option><option value="map">Maps only</option></select></label>
@@ -3330,11 +3374,15 @@ input[type=range] { cursor:pointer; min-width:0 }
         if (valid()) setRows([], track ? "Open a timed LRC file for this track" : "Play a track in Spotify");
         return;
       }
-      let timer, nativeAvailable = false;
+      let timer, nativeAvailable = false,stopWaiting;
+      // Cosmos cannot cancel a dispatched read. Drop this mount's wait
+      // immediately on song change or close, including the timeout.
+      const cancelled=new Promise(resolve=>{stopWaiting=()=>resolve(null);});
+      signal.addEventListener("abort",stopWaiting,{once:true});
       const duration = total();
       try {
         const url = "https://spclient.wg.spotify.com/color-lyrics/v2/track/" + id + "?format=json&vocalRemoval=false&market=from_token";
-        const response = await Promise.race([S.CosmosAsync?.get(url), new Promise(resolve => { timer = setTimeout(resolve, 5800); })]);
+        const response = await Promise.race([cancelled,S.CosmosAsync?.get(url), new Promise(resolve => { timer = setTimeout(resolve, 5800); })]);
         if (!valid()) return;
         const rows = spotifyRows(response);
         if (rows.some(row => row.text.trim() && Number.isFinite(row.at))) {
@@ -3342,7 +3390,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           nativeAvailable = !!lines.length;
           if (lines.some(l => l.timed)) return;
         }
-      } catch {} finally { clearTimeout(timer); }
+      } catch {} finally { clearTimeout(timer);signal.removeEventListener("abort",stopWaiting); }
       if (!valid()) return;
       if (opts.lrclib && meta.title && meta.artist_name && duration) {
         if (!nativeAvailable) note("Checking LRCLIB…");
@@ -3370,26 +3418,33 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (valid() && !nativeAvailable) setRows([], opts.lrclib ? "No synced lyrics available · Open an LRC file" :
         "No synced lyrics · Open an LRC file or enable LRCLIB");
     }
+    let coverProbe=null;
+    function releaseProbe(){
+      if(!coverProbe)return;
+      coverProbe.onload=coverProbe.onerror=null;
+      coverProbe.removeAttribute("src");coverProbe=null;
+    }
     function cover(meta) {
       const raw = String(meta.image_xlarge_url || meta.image_large_url || meta.image_url || "");
       if (raw === originalSource && artUrl) return;
-      originalSource = raw;
+      releaseProbe();originalSource = raw;
       const image = raw.replace(/^spotify:image:([a-f\d]+)$/i, "https://i.scdn.co/image/$1");
       artUrl = /^(https:\/\/([a-z0-9-]+\.)*(scdn\.co|spotifycdn\.com|spotifycdn\.net|spotify\.com)\/|spotify:|data:image\/|blob:)/i.test(image) ? image : "";
       const version = ++artSerial;
       const imgs = [$(".art")];
       imgs.forEach(img => { img.hidden = true; img.removeAttribute("src"); });
       if (!artUrl) return;
-      const probe = new Image();
+      const probe = coverProbe = new Image();
       probe.onload = () => {
         if (!active || version !== artSerial) return;
+        coverProbe=null;
         imgs.forEach(img => {
           img.src = artUrl;
           img.hidden = false;
           if (opts.intro && mode === "live" && img.classList.contains("art")) animate(img,[{opacity:0},{opacity:1}],360);
         });
       };
-      probe.onerror = () => { if (version === artSerial) artUrl = ""; };
+      probe.onerror = () => { if (version === artSerial){artUrl = "";coverProbe=null;} };
       probe.src = artUrl;
     }
     function syncTrack(force = false) {
@@ -3664,7 +3719,12 @@ input[type=range] { cursor:pointer; min-width:0 }
       lastPoll = -Infinity;
     }
     const studio=$(".mix-studio"), mixToggle=$(".mix-toggle"), mixStart=$(".mix-start"), mixCompare=$(".mix-compare");
-    let mixId="",mixRows=[],mixRevision=0,mixFocus=null;
+    let mixId="",mixRows=[],mixRevision=0,mixFocus=null,cancelMixRead=null;
+    function invalidateMix(){
+      ++mixRevision;
+      cancelMixRead?.();
+      cancelMixRead=null;
+    }
     const mixText=(selector,value)=>{$(".mix-"+selector).textContent=value;};
     const mixInfo=t=>!t?"":[t.bpm?Number(t.bpm.toFixed(1))+" BPM":"Tempo unknown",t.key||"Key unknown",
       t.energy==null?"":"Energy "+Math.round(100*t.energy)+"%"].filter(Boolean).join(" · ");
@@ -3717,7 +3777,7 @@ input[type=range] { cursor:pointer; min-width:0 }
     }
     function refreshMix(){
       if(studio.hidden)return;
-      ++mixRevision;
+      invalidateMix();
       const data=P.data||{},history=S.Platform?.History;
       const page=mixPlaylist(history?.location?.pathname||location.pathname);
       const context=mixPlaylist(data.context?.uri||data.context_uri||data.contextUri);
@@ -3753,11 +3813,17 @@ input[type=range] { cursor:pointer; min-width:0 }
       else mixCandidates([current,...queue],"Queue snapshot",current?.uri);
     }
     async function loadMix(){
-      const revision=++mixRevision,id=mixId;
+      invalidateMix();
+      const revision=mixRevision,id=mixId;
+      let timeout;
+      const deadline=new Promise(resolve=>{
+        cancelMixRead=()=>resolve(null);
+        timeout=setTimeout(cancelMixRead,12000);
+      });
       const button=$('[data-do="mix-load"]');
       button.disabled=true;$(".mix-plan").hidden=true;mixText("status","Loading song details…");
       try{
-        const result=await S.Platform.PlaylistAPI.getContents("spotify:playlist:"+id);
+        const result=await Promise.race([deadline,S.Platform.PlaylistAPI.getContents("spotify:playlist:"+id)]);
         if(revision!==mixRevision||!active)return;
         const items=Array.isArray(result)?result:result?.items;
         if(!Array.isArray(items)||!items.length)throw Error();
@@ -3770,7 +3836,10 @@ input[type=range] { cursor:pointer; min-width:0 }
         mixCandidates(rows,"Loaded playlist · first 500 max",P.data?.item?.uri);
       }catch{
         if(revision===mixRevision&&active)mixText("status","Can’t load song details. Refresh to use the queue instead.");
-      }finally{if(revision===mixRevision&&active)button.disabled=false;}
+      }finally{
+        clearTimeout(timeout);
+        if(revision===mixRevision&&active){cancelMixRead=null;button.disabled=false;}
+      }
     }
     function showMix(open){
       if((open&&clipRecorder.busy)||open===!studio.hidden)return;
@@ -3781,7 +3850,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         settings(false);refreshMix();studio.scrollTop=0;
         $('[data-do="mix-close"]').focus({preventScroll:true});
       }else{
-        ++mixRevision;mixRows=[];mixFocus=null;mixStart.replaceChildren();mixCompare.replaceChildren();
+        invalidateMix();mixRows=[];mixFocus=null;mixStart.replaceChildren();mixCompare.replaceChildren();
         $(".mix-list").replaceChildren();wake();
       }
     }
@@ -3919,7 +3988,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (!active) return;
       clipRecorder.dispose();clipShare.disconnect();clearClip();clearTimeout(clipToastTimer);
       active = false; serial++;
-      lookup?.abort(); life.abort();
+      invalidateMix();lookup?.abort(); life.abort();releaseProbe();
       P.removeEventListener?.("songchange",update);
       if(!studio.hidden)P.removeEventListener?.("songchange",refreshMix);
       P.removeEventListener?.("onplaypause",update);

@@ -111,3 +111,17 @@ test("Auto follows a 30 fps source across uneven display ratios",()=>{
     f.run.close();
   }
 });
+
+test("a late play rejection after pause cannot clear the resumed cover",async()=>{
+  const f=fixture();let reject;
+  f.native.currentSrc=cdn;f.prime();
+  f.direct.play=()=>new Promise((_,fail)=>{reject=fail;});
+  f.raf(1210);
+  f.run.step(a,false,true,1220);
+  f.direct.play=()=>Promise.resolve();
+  f.run.step(a,true,true,1230);
+  reject(Error("Interrupted"));await Promise.resolve();
+  assert.equal(f.direct.src,cdn);
+  f.run.close();
+  assert.equal(f.events.size,0);
+});

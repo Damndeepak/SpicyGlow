@@ -33,6 +33,7 @@ test("GPU caps a 120 Hz display at 60 border draws without rebuilding geometry; 
  global.window={devicePixelRatio:1};global.document={hidden:false};
  const events=new Map(), counts={draw:0,mesh:0,gradients:0,phase:[]};
  const gl={
+  getExtension:name=>name==="WEBGL_lose_context"?{loseContext(){counts.lost=(counts.lost||0)+1;}}:null,
   createShader:()=>({}),createProgram:()=>({}),createBuffer:()=>({}),
   getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,getUniformLocation:(_,name)=>name,
   shaderSource(){},compileShader(){},attachShader(){},linkProgram(){},useProgram(){},bindBuffer(){},enableVertexAttribArray(){},vertexAttribPointer(){},viewport(){},
@@ -53,5 +54,7 @@ test("GPU caps a 120 Hz display at 60 border draws without rebuilding geometry; 
  events.get("webglcontextlost")();
  for(let i=0;i<120;i++)setup.step(1200+i*1000/120,1+i/120,true,true,false,track,"");
  assert.equal(original.dataset.renderer,"2d");assert.ok(counts.gradients>=28&&counts.gradients<=32);
- setup.close();
+ setup.close();setup.close();
+ assert.equal(counts.lost,1);assert.equal(events.size,0);
+ assert.equal(original.width,1);assert.equal(original.height,1);
 });
