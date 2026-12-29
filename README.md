@@ -2,7 +2,7 @@
 
 A fullscreen lyrics extension for Spotify Desktop with [Spicetify](https://spicetify.app/). The cover expands into a conversation. Lyrics rise with Kinetic Typography in dark and blue bubbles. A Maps card joins the conversation and folds into a compact card above the next reply. Album artwork drifts gently with playback.
 
-**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bbed6aa5dece719ad61ebfd59ad576ad9a86f35e/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
+**[Download the extension](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js)** · **[Get the offline demo and source](https://github.com/Damndeepak/SpicyGlow/archive/refs/heads/main.zip)** · [MIT license](LICENSE)
 
 Play a song, select the speech bubble in Spotify’s top bar or press **Ctrl + Alt + L**. Press **F** for fullscreen, **S** for settings and **Esc** to exit. SpicyGlow runs independently of other lyrics extensions.
 
@@ -79,44 +79,15 @@ In Spotify Desktop, open **Marketplace → Extensions**, search for **SpicyGlow*
 
 ## Windows install
 
-Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Finish the first Spicetify setup before continuing. The commands below download the v1.5.23 JavaScript file, verify its SHA-256, back up any existing copy and enable it. Run in a normal PowerShell window. Spotify will restart during `spicetify apply`.
+Install [Spotify Desktop and Spicetify](https://spicetify.app/docs/getting-started) first. Then copy this one line, paste it in PowerShell, and press Enter. Spotify will restart once.
 
 ```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $null = Get-Command spicetify -ErrorAction Stop
-    $config = (spicetify -c | Select-Object -Last 1).Trim()
-    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $config -PathType Leaf)) {
-        throw 'Complete Spicetify setup first.'
-    }
-    $dir = Join-Path (Split-Path -Parent $config) 'Extensions'
-    $null = New-Item -ItemType Directory -Path $dir -Force
-    $target = Join-Path $dir 'spicy-glow.js'
-    $temp = [System.IO.Path]::GetTempFileName()
-    try {
-        $url = 'https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bbed6aa5dece719ad61ebfd59ad576ad9a86f35e/spicy-glow.js'
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp
-        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash
-        if ($hash -ne 'd7d3e2b3188a8e397b446bdeee3c9515e91c968a295b7070c7eea30938593697') {
-            throw 'The download did not match v1.5.23. Nothing installed.'
-        }
-        if (Test-Path -LiteralPath $target) {
-            Copy-Item -LiteralPath $target -Destination "$target.$(Get-Date -Format yyyyMMddHHmmss).bak"
-        }
-        Copy-Item -LiteralPath $temp -Destination $target -Force
-    } finally {
-        Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue
-    }
-    spicetify config extensions spicy-glow.js
-    if ($LASTEXITCODE -ne 0) { throw 'Spicetify could not enable the extension.' }
-    spicetify apply
-    if ($LASTEXITCODE -ne 0) { throw 'Apply failed. Check your Spicetify setup.' }
-}
+$d="$env:APPDATA\spicetify\Extensions"; mkdir $d -Force|Out-Null; iwr https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js -OutFile "$d\spicy-glow.js"; spicetify config extensions spicy-glow.js; spicetify apply
 ```
 
 ### Manual install on Windows, macOS or Linux
 
-1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/bbed6aa5dece719ad61ebfd59ad576ad9a86f35e/spicy-glow.js) using **Save as**. Keep the `.js` extension.
+1. Download [spicy-glow.js](https://raw.githubusercontent.com/Damndeepak/SpicyGlow/main/spicy-glow.js) using **Save as**. Keep the `.js` extension.
 2. Run `spicetify -c` to locate your configuration file. Place the download in the `Extensions` folder next to that file.
 3. Run the two commands below.
 
