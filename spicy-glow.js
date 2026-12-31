@@ -309,9 +309,9 @@
   function coverLayers(pos,enabled=true) {
     if (!enabled) return [0,0,1,0,0,1.21,0,0,1.18,0];
     const t=Math.max(0,pos)/1000, wave=(period,phase=0)=>Math.sin(t*Math.PI*2/period+phase);
-    return [2.55*wave(24),1.35*wave(19,.5),1.055+.018*wave(22),
+    return [1.35*wave(24),0.75*wave(19,.5),1.028+.010*wave(22),
       -4.1*wave(30,.9),-2.55*wave(24,.8),1.23+.033*wave(26),
-      4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),1.9*wave(35,.35)];
+      4.8*wave(32,.45),-2.2*wave(21,.2),1.2+.036*wave(28,.6),0.85*wave(35,.35)];
   }
   // Compute only the active media layer's transform. Native video keeps its
   // own frame rate; fitting the complete image never adds moving crop/zoom.
@@ -788,6 +788,38 @@
       }catch{}
     }
     return urls.size===1?[...urls][0]:"";
+  }
+  function exactAppleArtwork(data,artist,album){
+    if(!artIdentity(artist)||!artIdentity(album)||!Array.isArray(data?.results))return "";
+    const urls=new Set();
+    for(const row of data.results.slice(0,8)){
+      if(artIdentity(row?.artistName)!==artIdentity(artist)||artIdentity(row?.collectionName)!==artIdentity(album))continue;
+      try{
+        const u=new URL(row.artworkUrl100);
+        if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||
+           !/^is\d+-ssl\.mzstatic\.com$/i.test(u.hostname)||
+           !/\/100x100bb\.jpg$/i.test(u.pathname))continue;
+        u.pathname=u.pathname.replace(/\/100x100bb\.jpg$/i,"/1400x1400bb.jpg");
+        urls.add(u.href);
+      }catch{}
+    }
+    return urls.size===1?[...urls][0]:"";
+  }
+  async function resolveSharpArtwork(artist,album,signal,fetcher=fetch,locale=globalThis.navigator?.language){
+    let region="US";
+    try{region=new Intl.Locale(locale||"en-US").region||"US";}catch{}
+    const countries=/^[A-Z]{2}$/.test(region)&&region!=="US"?[region,"US"]:["US"];
+    for(const country of countries){
+      const search=new URL("https://itunes.apple.com/search");
+      for(const [key,value] of [["term",artist+" "+album],["entity","album"],["limit","8"],["country",country]])search.searchParams.set(key,value);
+      try{
+        const timeout=AbortSignal.timeout(3500);
+        const reqSignal=typeof AbortSignal.any==="function"&&signal?AbortSignal.any([signal,timeout]):(signal||timeout);
+        const res=await fetcher(search.href,{signal:reqSignal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+        if(res.ok){const raw=await res.text();if(raw.length<=64000){const url=exactAppleArtwork(JSON.parse(raw),artist,album);if(url)return url;}}
+      }catch{if(signal?.aborted)throw Error("Artwork lookup cancelled");}
+    }
+    return "";
   }
   async function resolveAppleMotion(artist,album,light,signal,fetcher=fetch,locale=globalThis.navigator?.language){
     let region="US";
@@ -2279,7 +2311,7 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, exactAppleArtwork, resolveSharpArtwork, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowTestV1) return;
@@ -2384,7 +2416,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 .voice-line {display:block;font-size:.74em;font-weight:550;opacity:.83}
 .wall { position:absolute; inset:0; overflow:hidden; background:#08090d; }
 .art, .cover-video { position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
-.cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:var(--art-drift,none) }
+.cover-video { object-fit:cover; opacity:.93; pointer-events:none; transform:var(--art-drift,none); filter:contrast(1.05) saturate(1.07) }
 .stage.mini .cover-video { transform:var(--art-drift,none) }
 .stage .cover-video.canvas-visual {
   object-fit:cover; object-position:var(--canvas-focus-x,50%) var(--canvas-focus-y,50%); opacity:1;
@@ -2402,7 +2434,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   background:#182634;
   background:radial-gradient(75% 78% at 52% 42%,color-mix(in srgb,var(--album-fill,#607c9b) 25%,#141623),#101116 82%);
 }
-.stage:is([data-canvas-frame="full"],[data-canvas-frame="top"]) .wall.playing-cover .shade {background:transparent}
+.stage:is([data-canvas-frame="full"],[data-canvas-frame="top"]) .wall.playing-cover .shade {background:rgba(5,8,19,calc(var(--shade,.5)*.75))}
 .stage[data-canvas-frame="full"] .wall .art {object-fit:contain;object-position:center;transform:none}
 .stage[data-canvas-frame="full"]:not(.mini) .wall {background-color:#101116}
 .wall.playing-cover .art { visibility:hidden;will-change:auto }
@@ -2417,7 +2449,7 @@ input[type=range] { cursor:pointer; min-width:0 }
 }
 .art {
   object-fit:cover; object-position:center;
-  transform:var(--art-drift,none);
+  transform:var(--art-drift,none); filter:contrast(1.06) saturate(1.08);
 }
 .light-render .pin:after { animation:none; opacity:0 }
 .stage.light-render .panel { --panel-tint:#171a2af5 }
@@ -3614,7 +3646,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if (valid() && !nativeAvailable) setRows([], opts.lrclib ? "No synced lyrics available · Open an LRC file" :
         "No synced lyrics · Open an LRC file or enable LRCLIB");
     }
-    let coverProbe=null;
+    let coverProbe=null; const sharpCache=new Map(); let sharpAbort=null;
     function releaseProbe(){
       if(!coverProbe)return;
       coverProbe.onload=coverProbe.onerror=null;
@@ -3627,6 +3659,9 @@ input[type=range] { cursor:pointer; min-width:0 }
       const image = raw.replace(/^spotify:image:([a-f\d]+)$/i, "https://i.scdn.co/image/$1");
       artUrl = /^(https:\/\/([a-z0-9-]+\.)*(scdn\.co|spotifycdn\.com|spotifycdn\.net|spotify\.com)\/|spotify:|data:image\/|blob:)/i.test(image) ? image : "";
       const version = ++artSerial;
+      sharpAbort?.abort(); sharpAbort=null;
+      const sharpArtist=String(meta.album_artist_name||meta.artist_name||"").trim().slice(0,180);
+      const sharpAlbum=String(meta.album_title||"").trim().slice(0,240);
       const imgs = [$(".art")];
       imgs.forEach(img => { img.hidden = true; img.removeAttribute("src"); });
       if (!artUrl) return;
@@ -3639,6 +3674,22 @@ input[type=range] { cursor:pointer; min-width:0 }
           img.hidden = false;
           if (opts.intro && mode === "live" && img.classList.contains("art")) animate(img,[{opacity:0},{opacity:1}],360);
         });
+        if (sharpArtist && sharpAlbum) {
+          const key=artIdentity(sharpArtist)+"|"+artIdentity(sharpAlbum);
+          const upgrade=url=>{
+            if(!url||!active||version!==artSerial)return;
+            const hi=new Image();
+            hi.onload=()=>{ if(active&&version===artSerial&&hi.naturalWidth>=1000) imgs.forEach(img=>{img.src=url;}); };
+            hi.src=url;
+          };
+          if (sharpCache.has(key)) upgrade(sharpCache.get(key));
+          else {
+            sharpAbort=new AbortController();
+            resolveSharpArtwork(sharpArtist,sharpAlbum,sharpAbort.signal)
+              .then(url=>{ sharpCache.set(key,url||""); upgrade(url); })
+              .catch(()=>{});
+          }
+        }
       };
       probe.onerror = () => { if (version === artSerial){artUrl = "";coverProbe=null;} };
       probe.src = artUrl;
