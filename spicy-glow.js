@@ -1,7 +1,7 @@
-// NAME: SpicyGlow Test
+// NAME: SpicyGlow
 // AUTHOR: SpicyGlow contributors
 // DESCRIPTION: A fullscreen conversation in sync with the current track.
-// VERSION: 1.5.24-preview.17
+// VERSION: 1.5.24
 // https://github.com/Damndeepak/SpicyGlow · MIT
 (() => {
   "use strict";
@@ -2314,15 +2314,15 @@
     if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, exactAppleArtwork, resolveSharpArtwork, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
-  if (window !== window.top || window.__spicyGlowTestV1) return;
-  window.__spicyGlowTestV1 = true;
-  const KEY = "spicyGlowTest.settings.v2";
+  if (window !== window.top || window.__spicyGlowV1 || window.__spicyGlowTestV1) return;
+  window.__spicyGlowV1 = true; window.__spicyGlowTestV1 = true;
+  const KEY = "spicyGlow.settings.v2";
   const defaults = { mode: "mixed", glow: 100, shade: 50, offset: 0, timeline: false, lyricWidth:160,
     theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, mesh:false, bgEffect:"none", mixStyle:"dissolve", mixSeconds:8, mixBefore:8, karaoke:false, fileOnly:false, lrclib: false, accent: "ice", neon: "strong", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:false };
   const opts = { ...defaults };
   
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    const saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("spicyGlowTest.settings.v2") || "{}");
     if(saved?.lightRender===true&&!renderModes.includes(saved.renderMode))opts.renderMode="light";
     for (const key in defaults) if (typeof saved?.[key] === typeof defaults[key]) opts[key] = saved[key];
     if (!saved?.canvasFramingV2 && saved?.canvasFrame==="trim" &&
@@ -2874,7 +2874,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       </aside>
       <div class="tools"><button class="mix-toggle" data-do="mix" aria-expanded="false">Mix Studio</button><button class="settings-toggle" data-do="settings" aria-expanded="false" title="Settings (S)">Settings</button>${btn("screen","Toggle fullscreen (F)")}${btn("close","Exit SpicyGlow (Esc)")}</div><div class="fps-badge" aria-hidden="true">-- FPS</div>
       <aside class="panel" aria-label="Settings" hidden>
-        <header><span>SpicyGlow Test <small>preview.17 base</small></span> ${btn("dismiss","Close settings","close")}</header>
+        <header><span>SpicyGlow <small>v1.5.24</small></span> ${btn("dismiss","Close settings","close")}</header>
         <section class="settings-quick" aria-label="Quick settings">
           <label>Theme<select data-opt="theme"><option value="original">Original</option><option value="mono">Silver Mono</option></select></label>
           <label>Lyric layout<select data-opt="mode"><option value="mixed">Chat &amp; maps</option><option value="chat">Chat only</option><option value="map">Maps only</option></select></label>
@@ -2980,7 +2980,7 @@ input[type=range] { cursor:pointer; min-width:0 }
   function mount(S) {
     const P = S.Player;
     const host = document.createElement("div");
-    host.id = "spicy-glow-test";
+    host.id = "spicy-glow";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = ui; // Only static extension markup. All track data uses textContent.
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
@@ -4289,7 +4289,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
     };
     window.addEventListener("keydown", e => {
-      if (e.ctrlKey && e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyT") {
+      if (e.ctrlKey && e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyL") {
         e.preventDefault(); e.stopImmediatePropagation(); toggle();
       }
     }, true);
@@ -4300,18 +4300,18 @@ input[type=range] { cursor:pointer; min-width:0 }
         return;
       }
       try {
-        new S.Topbar.Button("SpicyGlow Test (Ctrl+Alt+T)",icon("chat"),toggle,false,true);
+        new S.Topbar.Button("SpicyGlow (Ctrl+Alt+L)",icon("chat"),toggle,false,true);
       } catch (error) {
         console.warn("SpicyGlow could not add its button. Try Ctrl+Alt+L.", error);
       }
     }
     register();
-    const testBtn = document.createElement("button");
-    testBtn.textContent = "SpicyGlow Test";
-    testBtn.title = "SpicyGlow Test kholo (Ctrl+Alt+T)";
-    Object.assign(testBtn.style,{position:"fixed",top:"64px",right:"18px",zIndex:"2147483647",padding:"9px 16px",borderRadius:"999px",border:"1px solid rgba(255,255,255,.35)",background:"linear-gradient(120deg,#7c6cff,#31d8ed)",color:"#fff",font:"600 13px system-ui,sans-serif",cursor:"pointer",boxShadow:"0 6px 24px rgba(0,0,0,.45)"});
-    testBtn.addEventListener("click",toggle);
-    document.body.appendChild(testBtn);
+    const glowBtn = document.createElement("button");
+    glowBtn.textContent = "SpicyGlow";
+    glowBtn.title = "SpicyGlow kholo (Ctrl+Alt+L)";
+    Object.assign(glowBtn.style,{position:"fixed",top:"64px",right:"18px",zIndex:"2147483647",padding:"9px 16px",borderRadius:"999px",border:"1px solid rgba(255,255,255,.35)",background:"linear-gradient(120deg,#7c6cff,#31d8ed)",color:"#fff",font:"600 13px system-ui,sans-serif",cursor:"pointer",boxShadow:"0 6px 24px rgba(0,0,0,.45)"});
+    glowBtn.addEventListener("click",toggle);
+    document.body.appendChild(glowBtn);
   }
   start();
 })();
