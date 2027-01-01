@@ -840,6 +840,77 @@
     const byURL=await resolveM8tec(artist,album,light,signal,fetcher,exact);
     return byURL||!exact?byURL:resolveM8tec(artist,album,light,signal,fetcher);
   }
+  // Community animated-cover index (vivimusicanvas.mkmdevilmi.workers.dev/canvas.json,
+  // snapshot 2027-01-01). The manifest sends no CORS header, so a fetch from
+  // inside Spotify is blocked; this built-in copy is the fallback and a live
+  // refresh is still attempted first. Only entries whose media resolved to a
+  // playable MP4 are kept (164 of 187; the rest were .ts playlists or 404).
+  const COMMUNITY_MANIFEST="https://vivimusicanvas.mkmdevilmi.workers.dev/canvas.json";
+  const communityURLs=["https://vivimusicanvas.mkmdevilmi.workers.dev/Song/1.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/2.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/95/47/45/954745b6-2ecf-ac91-6951-9389625b1f11/P1171793677_Anull_video_gr240_sdr_768x768-.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/4.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/5.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/6.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/8.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic116/v4/22/a7/e2/22a7e226-8d1e-8c78-ed20-e29581efe949/P608766049_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic112/v4/4f/5a/b2/4f5ab229-2e7e-dffb-c48c-62bae1aad0f2/P471842481_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic116/v4/57/65/2c/57652ce6-f445-88d3-e6e2-3933f23abf2b/P379737941_Anull_video_gr240_sdr_768x768_-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic126/v4/ce/8a/68/ce8a686a-5090-90b0-389a-8c5054a7530f/P361918106_Anull_video_gr240_sdr_768x768_-.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/12palpal.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/13-findingher.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/14-themachine.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic116/v4/e3/f6/83/e3f68316-9288-4428-5776-82f6417b6b7b/P359503899_Anull_video_gr240_sdr_768x768-.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/16.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/17.mp4","https://vivimusicanvas.mkmdevilmi.workers.dev/Song/18.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSVideo211/v4/74/fb/34/74fb34f6-c7c3-ebd1-0f1f-ea6287c512b1/P1016499756_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic126/v4/71/98/05/719805fc-f8f4-c3b9-d141-8d454e84d204/P359476169_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/f4/63/36/f46336c9-9f68-c43c-f933-06484ec36bba/P844989838_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSMusic116/v4/43/c6/1a/43c61a0b-c3c5-8b0b-33c1-055a99db8171/P641359772_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/47/9b/5a/479b5a49-3db0-33d0-1fba-1cd42a6053c1/P1301456168_Anull_video_gr240_sdr_768x768-.mp4","https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/70/5a/4b/705a4bb0-125a-907b-49ec-c02bfdd5a7fc/P1064737007_Anull_video_gr240_sdr_768x768-.mp4"];
+  const communityIndex=[["Dracula","Tame Impala","Deadbeat",0],["Flowers","Miley Cyrus","Endless Summer Vacation",1],["12 to 12","sombr","I Barely Know Her",2],["her","JVKE","her",3],["Olu","Sid Sriram, Sreehari K, & Shamzu Zayba","Maniyarayile Ashokan (Original Motion Picture Soundtrack)",4],["dont be afraid","Knxwledge","1988",5],["Good Goodbye","HWASA","Good Goodbye",6],["Annihilate","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Am I Dreaming","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["All The Way Live","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Nas Morales","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Givin' Up (Not The One)","Don Toliver","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Nonviolent Communication","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Home","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Self Love","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Link Up","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Calling","Metro Boomin","METRO BOOMIN PRESENTS SPIDER-MAN: ACROSS THE SPIDER-VERSE (SOUNDTRACK FROM AND INSPIRED BY THE MOTION PICTURE)",7],["Dawn FM","The Weeknd","Dawn FM",8],["Gasoline","The Weeknd","Dawn FM",8],["How Do I Make You Love Me?","The Weeknd","Dawn FM",8],["Take My Breath","The Weeknd","Dawn FM",8],["Sacrifice","The Weeknd","Dawn FM",8],["A Tale By Quincy","The Weeknd","Dawn FM",8],["Out of Time","The Weeknd","Dawn FM",8],["Here We Go… Again","The Weeknd","Dawn FM",8],["Best Friends","The Weeknd","Dawn FM",8],["Is There Someone Else?","The Weeknd","Dawn FM",8],["Starry Eyes","The Weeknd","Dawn FM",8],["Every Angel is Terrifying","The Weeknd","Dawn FM",8],["Don't Break My Heart","The Weeknd","Dawn FM",8],["I Heard You're Married","The Weeknd","Dawn FM",8],["Less Than Zero","The Weeknd","Dawn FM",8],["Phantom Regret by Jim","The Weeknd","Dawn FM",8],["One More Year","Tame Impala","The Slow Rush",9],["Instant Destiny","Tame Impala","The Slow Rush",9],["Borderline","Tame Impala","The Slow Rush",9],["Posthumous Forgiveness","Tame Impala","The Slow Rush",9],["Breathe Deeper","Tame Impala","The Slow Rush",9],["Tomorrow's Dust","Tame Impala","The Slow Rush",9],["On Track","Tame Impala","The Slow Rush",9],["Lost In Yesterday","Tame Impala","The Slow Rush",9],["Is It True","Tame Impala","The Slow Rush",9],["It Might Be Time","Tame Impala","The Slow Rush",9],["Glimmer","Tame Impala","The Slow Rush",9],["One More Hour","Tame Impala","The Slow Rush",9],["One Right Now","Post Malone & The Weeknd","Twelve Carat Toothache",10],["Pal Pal","Afusic","Pal Pal",11],["Finding Her","Bharath","Finding Her",12],["The Machine","Reed Wonder","The Machine",13],["Pain","PinkPantheress","to hell with it",14],["I Must Apologise","PinkPantheress","to hell with it",14],["Last Valentines","PinkPantheress","to hell with it",14],["Passion","PinkPantheress","to hell with it",14],["Just for Me","PinkPantheress","to hell with it",14],["Noticed I Cried","PinkPantheress","to hell with it",14],["Reason","PinkPantheress","to hell with it",14],["All My Friends Know","PinkPantheress","to hell with it",14],["Nineteen","PinkPantheress","to hell with it",14],["Break It Off (Bonus)","PinkPantheress","to hell with it",14],["Starboy (feat. Daft Punk)","The Weeknd","Starboy",15],["Party Monster","The Weeknd","Starboy",15],["False Alarm","The Weeknd","Starboy",15],["Reminder","The Weeknd","Starboy",15],["Rockin'","The Weeknd","Starboy",15],["Secrets","The Weeknd","Starboy",15],["True Colors","The Weeknd","Starboy",15],["Stargirl Interlude (feat. Lana Del Rey)","The Weeknd","Starboy",15],["Sidewalks (feat. Kendrick Lamar)","The Weeknd","Starboy",15],["Six Feet Under","The Weeknd","Starboy",15],["Love To Lay","The Weeknd","Starboy",15],["A Lonely Night","The Weeknd","Starboy",15],["Attention","The Weeknd","Starboy",15],["Ordinary Life","The Weeknd","Starboy",15],["Nothing Without You","The Weeknd","Starboy",15],["All I Know (feat. Future)","The Weeknd","Starboy",15],["Die For You","The Weeknd","Starboy",15],["I Feel It Coming (feat. Daft Punk)","The Weeknd","Starboy",15],["7 rings","Ariana Grande","thank u, next",16],["Ae Dil Hai Mushkil Title Track","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["Bulleya","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["Channa Mereya","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["The Breakup Song","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["Cutiepie","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["Alizeh","Pritam","Ae Dil Hai Mushkil (Original Motion Picture Soundtrack)",17],["Boom Boom Pow","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Rock That Body","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Meet Me Halfway","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Imma Be","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["I Gotta Feeling","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Alive","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Missing You","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Ring-A-Ling","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Party All The Time","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Out Of My Head","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Electric City","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Showdown","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Now Generation","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["One Tribe","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Rockin To The Beat","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Mare","The Black Eyed Peas","THE E.N.D. (THE ENERGY NEVER DIES)",18],["Alone Again","The Weeknd","After Hours",19],["Too Late","The Weeknd","After Hours",19],["Hardest To Love","The Weeknd","After Hours",19],["Scared To Live","The Weeknd","After Hours",19],["Snowchild","The Weeknd","After Hours",19],["Escape From LA","The Weeknd","After Hours",19],["Heartless","The Weeknd","After Hours",19],["Faith","The Weeknd","After Hours",19],["Blinding Lights","The Weeknd","After Hours",19],["In Your Eyes","The Weeknd","After Hours",19],["Save Your Tears","The Weeknd","After Hours",19],["Repeat After Me (Interlude)","The Weeknd","After Hours",19],["After Hours","The Weeknd","After Hours",19],["Until I Bleed Out","The Weeknd","After Hours",19],["Intro","Khalid","Free Spirit",20],["Bad Luck","Khalid","Free Spirit",20],["My Bad","Khalid","Free Spirit",20],["Better","Khalid","Suncity",20],["Talk (feat. Disclosure)","Khalid","Free Spirit",20],["Right Back","Khalid","Free Spirit",20],["Don't Pretend (feat. SAFE)","Khalid","Free Spirit",20],["Paradise","Khalid","Free Spirit",20],["Hundred","Khalid","Free Spirit",20],["Outta My Head (feat. John Mayer)","Khalid","Free Spirit",20],["Free Spirit","Khalid","Free Spirit",20],["Twenty One","Khalid","Free Spirit",20],["Bluffin'","Khalid","Free Spirit",20],["Self","Khalid","Free Spirit",20],["Alive","Khalid","Free Spirit",20],["Heaven","Khalid","Free Spirit",20],["Saturday Nights","Khalid","Suncity",20],["Another life (feat. Rema)","PinkPantheress","Heaven knows",21],["True romance","PinkPantheress","Heaven knows",21],["Mosquito","PinkPantheress","Heaven knows",21],["The aisle","PinkPantheress","Heaven knows",21],["Nice to meet you (feat. Central Cee)","PinkPantheress","Heaven knows",21],["Bury me (feat. Kelela)","PinkPantheress","Heaven knows",21],["Internet baby (interlude)","PinkPantheress","Heaven knows",21],["Ophelia","PinkPantheress","Heaven knows",21],["Feel complete","PinkPantheress","Heaven knows",21],["Blue","PinkPantheress","Heaven knows",21],["Feelings","PinkPantheress","Heaven knows",21],["Capable of love","PinkPantheress","Heaven knows",21],["Boy's a liar Pt. 2","PinkPantheress, Ice Spice","Heaven knows",21],["Girl Like Me (feat. Oklou)","PinkPantheress","Fancy Some More?",22],["Girl Like Me (feat. Kaytranada)","PinkPantheress","Fancy Some More?",22],["Tonight (feat. JADE)","PinkPantheress","Fancy Some More?",22],["Tonight (feat. Basement Jaxx)","PinkPantheress","Fancy Some More?",22],["Tonight (feat. Joe Goddard)","PinkPantheress","Fancy Some More?",22],["Stars (feat. Yves)","PinkPantheress","Fancy Some More?",22],["Stars (feat. DJ Caio Prince & Adame DJ)","PinkPantheress","Fancy Some More?",22],["Noises (feat. JT)","PinkPantheress","Fancy Some More?",22],["Noises (feat. Mochakk)","PinkPantheress","Fancy Some More?",22],["Nice to Know You (feat. Sugababes)","PinkPantheress","Fancy Some More?",22],["Nice to Know You (feat. Loukeman & Leod)","PinkPantheress","Fancy Some More?",22],["Nice to Know You (feat. Sega Bodega)","PinkPantheress","Fancy Some More?",22],["Stateside (feat. Kylie Minogue)","PinkPantheress","Fancy Some More?",22],["Stateside (feat. Bladee)","PinkPantheress","Fancy Some More?",22],["Stateside (feat. Zara Larsson)","PinkPantheress","Fancy Some More?",22],["Stateside (feat. Groove Armada)","PinkPantheress","Fancy Some More?",22],["Romeo (feat. Ravyn Lenae)","PinkPantheress","Fancy Some More?",22],["Romeo (feat. Rachel Chinouriri)","PinkPantheress","Fancy Some More?",22],["Romeo (feat. KILIMANJARO)","PinkPantheress","Fancy Some More?",22],["EYES ON US","Jon Keith","EYES ON US",23]];
+  const normalizeArtName=value=>String(value||"").normalize("NFKC").toLowerCase()
+    .replace(/\((?:feat\.?|featuring|with)[^)]*\)/g," ").replace(/\[[^\]]*\]/g," ")
+    .replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ");
+  const splitArtArtists=value=>normalizeArtName(value).split(/\s*(?:,|&|\bfeat\.?\b|\bfeaturing\b|\bwith\b|\bx\b)\s*/).filter(Boolean);
+  function communityMediaURL(value){
+    const apple=appleArtworkURL(value,"mp4"); if(apple)return apple;
+    try{
+      const u=new URL(value);
+      if(u.origin==="https://vivimusicanvas.mkmdevilmi.workers.dev"&&!u.username&&!u.password&&
+        !u.search&&!u.hash&&/^\/Song\/[a-z0-9._-]+\.mp4$/i.test(u.pathname))return u.href;
+    }catch{}
+    return "";
+  }
+  function matchCommunityCover(entries,title,artist,album){
+    const wantTitle=normalizeArtName(title),wantAlbum=normalizeArtName(album);
+    const wantArtists=splitArtArtists(artist);
+    if(!wantTitle||!wantArtists.length||!Array.isArray(entries))return "";
+    let best="",bestScore=0;
+    for(const entry of entries){
+      const song=normalizeArtName(entry?.[0]),listed=normalizeArtName(entry?.[2]);
+      const credited=splitArtArtists(entry?.[1]);
+      if(!song||!credited.length)continue;
+      // Album mismatch rejects, as in BitChord's CommunityCanvas: title and
+      // artist containment alone settles on the wrong record too easily.
+      if(listed&&wantAlbum&&listed!==wantAlbum)continue;
+      let score=0;
+      if(song===wantTitle)score+=4;
+      else if(wantTitle.includes(song)||song.includes(wantTitle))score+=2;
+      else if(!(listed&&wantAlbum&&listed===wantAlbum))continue;
+      // Same album, different track: every clip on a release is the same
+      // loop, so an exact artist+album hit still counts, below a title hit.
+      const artistHits=wantArtists.filter(w=>credited.some(c=>c===w||c.includes(w)||w.includes(c))).length;
+      if(!artistHits)continue;
+      score+=artistHits*2;
+      if(listed&&wantAlbum&&listed===wantAlbum)score+=3;
+      const url=communityMediaURL(typeof entry[3]==="number"?communityURLs[entry[3]]:entry[3]);
+      if(url&&score>bestScore){bestScore=score;best=url;}
+    }
+    return best;
+  }
+  let communityCache=null,communityCacheAt=0;
+  async function resolveCommunity(title,artist,album,light,signal,fetcher=fetch){
+    let entries=communityIndex;
+    if(Date.now()-communityCacheAt>30*60000){
+      communityCacheAt=Date.now();
+      try{
+        const timeout=AbortSignal.timeout(4000);
+        const reqSignal=typeof AbortSignal.any==="function"&&signal?AbortSignal.any([signal,timeout]):timeout;
+        const res=await fetcher(COMMUNITY_MANIFEST,{signal:reqSignal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+        if(res.ok){
+          const raw=await res.text();
+          if(raw.length<=200000){
+            const items=JSON.parse(raw)?.items;
+            if(Array.isArray(items)&&items.length)
+              communityCache=items.slice(0,600).map(i=>[i?.song,i?.artist,i?.album,i?.url]);
+          }
+        }
+      }catch{if(signal?.aborted)throw Error("Artwork lookup cancelled");}
+    }
+    if(communityCache)entries=communityCache;
+    return matchCommunityCover(entries,title,artist,album)||
+      (entries===communityIndex?"":matchCommunityCover(communityIndex,title,artist,album));
+  }
   async function resolveNopxx(artist,album,light,signal,fetcher=fetch) {
     const address=new URL("http://127.0.0.1:47631/artwork");
     address.searchParams.set("artist",artist);address.searchParams.set("album",album);
@@ -949,8 +1020,8 @@
   }
 
   function mountAlbumMotion(video,notify,convert=compatibleAppleArtwork,canConvert=()=>true){
-    const resolvers={NopXx:resolveNopxx,M8TEC:resolveAppleMotion};
-    const timeouts={NopXx:10500,M8TEC:18000};
+    const resolvers={NopXx:(artist,album,light,signal)=>resolveNopxx(artist,album,light,signal),M8TEC:(artist,album,light,signal)=>resolveAppleMotion(artist,album,light,signal),Community:(artist,album,light,signal,title)=>resolveCommunity(title,artist,album,light,signal)};
+    const timeouts={NopXx:10500,M8TEC:18000,Community:7000};
     let profile="",quality=false,scanned=new Set(),activeProvider="",chosenToken="";
     let sawFailure=false, nativeAppleURL="", blobURL="", triedCompat=false,deferredCompat="";
     const history=new Map();let epoch=0,source="",key="",sent="",attempt=null,timer=0;
@@ -977,7 +1048,7 @@
     }
     function failPlayback(){
       if(!source)return;
-      if(activeProvider==="M8TEC"&&nativeAppleURL&&!triedCompat){tryCompat(nativeAppleURL);return;}
+      if((activeProvider==="M8TEC"||activeProvider==="Community")&&nativeAppleURL&&!triedCompat){tryCompat(nativeAppleURL);return;}
       if(chosenToken)history.delete(chosenToken);
       sawFailure=true;detach();activeProvider="";note("waiting");
     }
@@ -997,7 +1068,7 @@
       }).finally(()=>clearTimeout(timeout));
     }
     function loadResolved(url){
-      if(activeProvider==="M8TEC"){
+      if(activeProvider==="M8TEC"||(activeProvider==="Community"&&appleArtworkURL(url,"mp4"))){
         nativeAppleURL=url;
         if(compatCache.has(url)||(typeof video.canPlayType==="function"&&video.canPlayType('video/mp4; codecs="avc1.64001f"')==="")){
           tryCompat(url);return;
@@ -1023,15 +1094,16 @@
     }
     video.addEventListener("timeupdate",observe);
     video.addEventListener("error",failed);
-    function step(item,running,eligible,light,now,nopxx,m8){
+    function step(item,running,eligible,light,now,nopxx,m8,community){
       if(closed)return;
       const toggled=playing!==running;
       playing=running;
       const meta=item?.metadata||{};
       const album=String(meta.album_title||"").trim().slice(0,240);
       const artist=String(meta.album_artist_name||meta.artist_name||"").trim().slice(0,180);
+      const title=String(meta.title||"").trim().slice(0,240);
       const next=spotifyTrackUri.test(item?.uri||"")&&artist&&album?artIdentity(artist)+"\n"+artIdentity(album):"";
-      const options=eligible?[...(nopxx?["NopXx"]:[]),...(m8?["M8TEC"]:[])]:[];
+      const options=eligible?[...(nopxx?["NopXx"]:[]),...(m8?["M8TEC"]:[]),...(community?["Community"]:[])]:[];
       const route=options.join(",");
       if(next!==key||route!==profile||(quality!==light&&!source&&!attempt)){
         detach();key=next;profile=route;quality=light;
@@ -1064,7 +1136,7 @@
       const controller=new AbortController(),version=epoch;
       attempt=controller;note("search");
       timer=setTimeout(()=>controller.abort(),timeouts[provider]);
-      resolvers[provider](artist,album,quality,controller.signal).then(url=>{
+      resolvers[provider](artist,album,quality,controller.signal,title).then(url=>{
         if(version!==epoch||closed)return;
         attempt=null;clearTimeout(timer);
         if(history.size>=32)history.delete(history.keys().next().value);
@@ -2311,14 +2383,14 @@
   }
 
   if (typeof window === "undefined") {
-    if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, exactAppleAlbum, exactAppleArtwork, resolveSharpArtwork, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
+    if (typeof module !== "undefined") module.exports = { cueTime,makeClipRecorder,mixPlaylist,mixTrack,mixPair,mixOrder,mixNavigate,indexAt, parseLRC, spotifyRows, estimate, timeline, kind, phaseTravel, letterCues, graphemes, matchesRecording, threadRows, coverPose, legacyNeonLaps, coverLayers, coverDriftTransform, entrance, kineticPose, kineticDuration, wordRiseFrames, mapStyles, lyricPrefs, lyricSongStore, groupedBounceWindow, boxWordBounce, heatEdgePose, lyricRoutePoint, lyricMapLabel, bubbleLead, lyricWidths, neonColors, neonPeriod, boxOptions, renderSample, neonGradient, neonPhaseCorrection, makeV11Bezel, makeMotionPlayhead, canvasFraming, coverReveal, edgeSweepRate, canvasDriftScale, v11EdgeRails, v11RailVertices, bezelInterval, looksLikeSpotifyCanvas, findNativeCanvas, directCanvasURL, mountNativeCanvas, strictM8tecMatch, artworkVariant, singlePublicArtworkMedia, resolveM8tec, resolveNopxx, resolveAppleMotion, normalizeArtName, splitArtArtists, communityMediaURL, matchCommunityCover, resolveCommunity, communityIndex, exactAppleAlbum, exactAppleArtwork, resolveSharpArtwork, compatibleAppleArtwork, mountAlbumMotion, clipTime, clipBounds, clipRegion, clipCleanRegion, clipCadenceInset, clipFPS, clipMimeOptions, phoneClipSettings, phoneClipArgs, phoneFramePacing, phoneCaptureDelivery, phoneEncoderPacing, makePhoneClipRecovery, makeClipShare, clipSourceLabel, chooseClipCodec, localAlbumKey, validLocalArtwork, mountLocalArtwork };
     return;
   }
   if (window !== window.top || window.__spicyGlowV1 || window.__spicyGlowTestV1) return;
   window.__spicyGlowV1 = true; window.__spicyGlowTestV1 = true;
   const KEY = "spicyGlow.settings.v2";
   const defaults = { mode: "mixed", glow: 100, shade: 50, offset: 0, timeline: false, lyricWidth:160,
-    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, mesh:false, bgEffect:"none", mixStyle:"dissolve", mixSeconds:8, mixBefore:8, karaoke:false, fileOnly:false, lrclib: false, accent: "ice", neon: "strong", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:false, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:false };
+    theme:"original", bezelAccent:"art", clock: true, intro: true, coverMotion: true, innerReflection:true, rail: true, reduce: false, mesh:false, bgEffect:"none", mixStyle:"dissolve", mixSeconds:8, mixBefore:8, karaoke:false, fileOnly:false, lrclib: false, accent: "ice", neon: "strong", neonA:"#805bff", neonB:"#31d8ed", neonPair:"custom", boxStyle:"bubble", renderMode:"auto", performanceV2:true, artSource: "spotify", m8Fallback:true, communityArt:true, animatedCoverV2:true, nopxxFallback:false, canvasFrame:"top", canvasZoom:0, canvasX:50, canvasY:0, canvasFramingV2:true, canvasFramingV3:true, lyricMotion:true, neonEnabled:true, heatShimmer:false };
   const opts = { ...defaults };
   
   try {
@@ -2335,6 +2407,8 @@
       opts.canvasFrame="top";opts.canvasY=0;
     }
     opts.canvasFramingV3=true;
+    if(!saved?.animatedCoverV2){opts.m8Fallback=true;opts.communityArt=true;}
+    opts.animatedCoverV2=true;
     if(!saved?.performanceV2&&opts.renderMode==="full")opts.renderMode="auto";
     opts.performanceV2=true;
     if (saved?.glow===0 && typeof saved.neonEnabled!=="boolean") { opts.neonEnabled=false; opts.glow=defaults.glow; }
@@ -2917,7 +2991,7 @@ input[type=range] { cursor:pointer; min-width:0 }
           ${check("intro","Fade in the cover")}${check("coverMotion","Gently move the cover")}${check("innerReflection","Show soft reflections")}
           <details class="settings-sub"><summary>Cover videos &amp; privacy</summary>
             <fieldset><small class="cover-status" role="status"></small><small>For Canvas, enable it in Spotify’s Display settings and open Spotify’s Now Playing panel before opening SpicyGlow.</small></fieldset>
-        <fieldset class="m8-settings">${check("m8Fallback","Try Apple Music before Spotify")}<small>When on, Apple and M8TEC receive artist and album names or a public album link to find a matching video. Spotify Canvas is the backup.</small><small class="m8-status" role="status"></small></fieldset>
+        <fieldset class="m8-settings">${check("m8Fallback","Try Apple Music before Spotify")}<small>When on, Apple and M8TEC receive artist and album names or a public album link to find a matching video. Spotify Canvas is the backup.</small>${check("communityArt","Try community animated covers")}<small>When on, a built-in community list (vivimusicanvas.mkmdevilmi.workers.dev) is checked on this PC for an exact song match; only the video file is fetched from that host or Apple. No song names are sent.</small><small class="m8-status" role="status"></small></fieldset>
           <fieldset><label>Saved cover video<button class="local-add" type="button">Add MP4</button><button class="local-remove" type="button" hidden>Remove</button></label>
           <input type="file" class="local-file" accept=".mp4,video/mp4" hidden><small>Your MP4 stays on this PC and plays first for this album.</small><small class="local-status" role="status"></small></fieldset>
           </details>
@@ -2996,10 +3070,10 @@ input[type=range] { cursor:pointer; min-width:0 }
       }
     },$(".heat-edge"),$(".heat-art"));
     const coverVideo=$("video.cover-video"), coverStatus=$(".cover-status"), altStatus=$(".m8-status");
-    let nativeState="off", altState="off", localReady=false;
+    let nativeState="off", altState="off", altProvider="", localReady=false;
     const coverVisuals=all(".wall .art,.wall .cover-video");
     function reportArt(){
-      const text=opts.artSource==="vibe"?"Vibe video":localReady?"Saved video on this PC":altState==="ready"?"Apple Music animated cover":nativeState==="ready"?"Spotify Canvas":"Still cover";
+      const text=opts.artSource==="vibe"?"Vibe video":localReady?"Saved video on this PC":altState==="ready"?(altProvider==="Community"?"Community animated cover":"Apple Music animated cover"):nativeState==="ready"?"Spotify Canvas":"Still cover";
       const target=$(".art-now");
       if(target.textContent!==text)target.textContent=text;
     }
@@ -3010,9 +3084,9 @@ input[type=range] { cursor:pointer; min-width:0 }
       stage.classList.toggle("animated-artwork",ready);
     };
     const m8Module=mountAlbumMotion($(".m8-art"),(state,provider)=>{
-      altState=state==="compat-ready"?"ready":state;showArt();
-      const label=provider==="M8TEC"?"Apple Music":provider;
-      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,converting:"Preparing a compatible WebM on this PC…","using-canvas":"Keeping Spotify Canvas to avoid background conversion","compat-error":"Apple Music video could not play or convert · showing other artwork","compat-ready":"Animated album cover · Apple Music (WebM)",loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:"Apple Music motion unavailable · using Spotify artwork"})[state]||"";
+      altState=state==="compat-ready"?"ready":state;altProvider=provider||altProvider;showArt();
+      const label=provider==="M8TEC"?"Apple Music":provider==="Community"?"Community list":provider;
+      altStatus.textContent=({off:"",waiting:"Waiting for Spotify Canvas…",search:`Checking ${label} for this album…`,converting:"Preparing a compatible WebM on this PC…","using-canvas":"Keeping Spotify Canvas to avoid background conversion","compat-error":`${label||"Animated cover"} video could not play or convert · showing other artwork`,"compat-ready":`Animated album cover · ${label} (WebM)`,loading:`Loading animated album cover · ${label}`,ready:`Animated album cover · ${label}`,none:"No exact animated cover for this album",error:`${label||"Animated cover"} unavailable · using Spotify artwork`})[state]||"";
     },compatibleAppleArtwork,()=>opts.renderMode==="full"||nativeState!=="ready");
     const localModule=mountLocalArtwork($(".local-art"),(state,ready)=>{
       localReady=ready;showArt();
@@ -3800,7 +3874,7 @@ input[type=range] { cursor:pointer; min-width:0 }
       if(coverPreview){coverPreview.step(msNow(),playing(),opts.artSource==="spotify"&&motion());return;}
       const item=P.data?.item, run=playing(), allow=(opts.artSource==="spotify"||opts.artSource==="vibe")&&motion()&&!document.hidden, now=performance.now();
       const local=localModule.step(localAlbumKey(item),allow,run);
-      m8Module.step(item,run,allow&&!local&&opts.m8Fallback,activeLight,now,false,opts.m8Fallback);
+      m8Module.step(item,run,allow&&!local&&(opts.m8Fallback||opts.communityArt),activeLight,now,false,opts.m8Fallback,opts.communityArt);
       const vibeEl=$(".vibe-art");
       if(opts.artSource==="vibe"){const src=vibeForTrack(item?.uri||item?.id||"");if(vibeEl.dataset.src!==src){vibeEl.dataset.src=src;fetch(src).then(r=>r.blob()).then(b=>{vibeEl.src=URL.createObjectURL(b);vibeEl.play().catch(()=>{});}).catch(()=>{vibeEl.src=src;});}vibeEl.hidden=false;if(run&&vibeEl.paused)vibeEl.play().catch(()=>{});if(!run&&!vibeEl.paused)vibeEl.pause();}
       else if(vibeEl&&!vibeEl.hidden){vibeEl.hidden=true;vibeEl.pause();}
@@ -3921,7 +3995,7 @@ input[type=range] { cursor:pointer; min-width:0 }
         renderLyrics(msNow());
       }
       if (!motion()) for (const a of animations) a.cancel();
-      if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback" || key==="nopxxFallback") videoStep();
+      if(!key || key==="artSource" || key==="reduce" || key==="m8Fallback" || key==="communityArt" || key==="nopxxFallback") videoStep();
       if(!key||key==="fileOnly"){
         $('[data-opt="lrclib"]').disabled=opts.fileOnly;
         $('[data-do="reload"]').disabled=opts.fileOnly;
